@@ -62,6 +62,7 @@ export const SidePanelSendCampaignTestPage = () => {
     }
 
     const sent = await sendMessageCampaignTest({
+      campaignId: campaign.id,
       toAddress,
       subject: campaign.subject ?? '',
       body: campaign.bodyTemplate ?? '',

@@ -1,4 +1,5 @@
 import { useMutation } from '@apollo/client/react';
+import { assertMailyCampaignReady } from '@/activities/emails/maily/mailySaveBarrier';
 
 import { SEND_MESSAGE_CAMPAIGN_TEST } from '@/activities/emails/graphql/mutations/sendMessageCampaignTest';
 import { getToastOptionsFromError } from '@/error-handler/utils/getToastOptionsFromError';
@@ -10,6 +11,7 @@ import {
 } from '~/generated-metadata/graphql';
 
 type SendMessageCampaignTestParams = {
+  campaignId: string;
   toAddress: string;
   unsubscribeTopicId?: string;
   subject: string;
@@ -29,8 +31,10 @@ export const useSendMessageCampaignTest = () => {
     params: SendMessageCampaignTestParams,
   ): Promise<boolean> => {
     try {
+      const { campaignId, ...input } = params;
+      assertMailyCampaignReady(campaignId);
       const result = await sendMessageCampaignTestMutation({
-        variables: { input: params },
+        variables: { input },
       });
 
       if (!result.data?.sendMessageCampaignTest) {

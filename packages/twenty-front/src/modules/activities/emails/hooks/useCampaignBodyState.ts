@@ -6,7 +6,7 @@ export const useCampaignBodyState = ({
 }: {
   campaign: MessageCampaign;
 }) => {
-  const { draft, updateDraft, flush, draftResyncKey } =
+  const { draft, updateDraft, markDirty, flush, draftResyncKey } =
     usePersistedCampaignDraft({
       campaignId: campaign.id,
       initialDraft: () => ({ bodyTemplate: campaign.bodyTemplate ?? '' }),
@@ -17,6 +17,7 @@ export const useCampaignBodyState = ({
     body: draft.bodyTemplate,
     setBody: (bodyTemplate: string) => updateDraft({ bodyTemplate }),
     flush,
+    markDirty,
     draftResyncKey,
   };
 };

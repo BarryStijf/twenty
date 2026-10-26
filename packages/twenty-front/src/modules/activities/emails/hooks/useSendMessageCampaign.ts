@@ -1,4 +1,5 @@
 import { useMutation } from '@apollo/client/react';
+import { assertMailyCampaignReady } from '@/activities/emails/maily/mailySaveBarrier';
 
 import { SEND_MESSAGE_CAMPAIGN } from '@/activities/emails/graphql/mutations/sendMessageCampaign';
 import { buildExcludedRecipientReasons } from '@/activities/emails/utils/buildExcludedRecipientReasons';
@@ -42,6 +43,7 @@ export const useSendMessageCampaign = () => {
     wasAlreadyScheduled = false,
   }: SendMessageCampaignParams): Promise<boolean> => {
     try {
+      assertMailyCampaignReady(campaignId);
       const result = await sendMessageCampaignMutation({
         variables: { input: { campaignId, scheduledAt } },
       });
