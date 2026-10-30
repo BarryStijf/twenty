@@ -1,3 +1,4 @@
+/* oxlint-disable twenty/no-hardcoded-colors */
 import { expect, test, type Page } from '@playwright/test';
 
 const insertBlock = async (page: Page, name: string) => {
@@ -37,6 +38,10 @@ test('Maily native UX, browser HTML rendering and editable source round trip', a
   await expect(editor).toBeVisible();
   await expect(editor).toHaveCSS('font-family', /Inter/);
   await expect(editor).toHaveAttribute('contenteditable', 'true');
+  await expect(page.getByLabel('Campaign email content')).toHaveCSS(
+    'background-color',
+    'rgb(255, 255, 255)',
+  );
   await expect(page.getByRole('status')).toHaveCSS('position', 'absolute');
   await expect(page.locator('.vidalco-maily-body')).toHaveCSS(
     'border-width',
@@ -101,6 +106,7 @@ test('Maily native UX, browser HTML rendering and editable source round trip', a
   await page.keyboard.type('Browser test ');
   expect(errors).toEqual([]);
   await expect(editor).toContainText('Browser test');
+  await expect(page.getByTestId('global-shortcut-count')).toHaveText('0');
   await page.keyboard.type('@voor');
   await expect(page.getByTestId('global-shortcut-count')).toHaveText('0');
   await page
@@ -129,6 +135,15 @@ test('Maily native UX, browser HTML rendering and editable source round trip', a
     'test-image.svg',
   );
   await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Preview email' }),
+  ).toBeEnabled();
+  await page.getByRole('button', { name: 'Preview email' }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Email preview' }),
+  ).toBeVisible();
+  await expect(page.locator('iframe[title="Email preview"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Close preview' }).click();
   const saved = JSON.parse(
     (await page.getByTestId('saved-source').textContent()) ?? '{}',
   );
@@ -197,4 +212,62 @@ test('Maily Playground blocks render through the campaign pipeline', async ({
     expect(source).toContain(`\"type\":\"${nodeType}\"`);
   }
   expect(errors).toEqual([]);
+});
+
+test('Maily interaction states and block dragging remain available', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const editor = page.locator('.tiptap');
+  const firstParagraph = editor.locator('p').first();
+  await firstParagraph.click();
+  await page.keyboard.type('First block');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Second block');
+
+  await firstParagraph.hover();
+  await expect(firstParagraph).not.toHaveCSS(
+    'outline-color',
+    'rgba(0, 0, 0, 0)',
+  );
+  const dragHandle = page
+    .locator('#mly-editor [data-tippy-root] [draggable="true"]')
+    .filter({ visible: true });
+  await expect(dragHandle).toBeVisible();
+  const handleButton = dragHandle.locator('button').first();
+  const handleBox = await handleButton.boundingBox();
+  expect(handleBox?.height).toBeGreaterThanOrEqual(19);
+
+  await firstParagraph.click({ clickCount: 3 });
+  const boldButton = page
+    .locator('#mly-editor [data-tippy-root] button')
+    .filter({ has: page.locator('svg[class*="lucide-bold"]'), visible: true });
+  await expect(boldButton).toBeVisible();
+  await boldButton.click();
+  await expect(boldButton).toHaveAttribute('data-state', 'true');
+  await expect(boldButton).toHaveCSS('background-color', 'rgb(243, 244, 246)');
+
+  await firstParagraph.hover();
+  const secondParagraph = editor.getByText('Second block', { exact: true });
+  const secondParagraphBox = await secondParagraph.boundingBox();
+  await dragHandle.dragTo(secondParagraph, {
+    force: true,
+    targetPosition: {
+      x: 8,
+      y: (secondParagraphBox?.height ?? 2) + 8,
+    },
+  });
+  await expect(editor.locator('p').last()).toHaveText('First block');
+  const movedFirstParagraph = editor.locator('p').last();
+  await movedFirstParagraph.hover();
+  const movedDragHandle = page
+    .locator('#mly-editor [data-tippy-root] [draggable="true"]')
+    .filter({ visible: true });
+  await movedDragHandle.locator('button').nth(1).click();
+  await expect(movedFirstParagraph).toHaveClass(/ProseMirror-selectednode/);
+  await expect(movedFirstParagraph).toHaveCSS(
+    'outline-color',
+    'rgb(107, 114, 128)',
+  );
+  await expect(page.getByTestId('global-shortcut-count')).toHaveText('0');
 });

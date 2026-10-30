@@ -68,3 +68,40 @@ form {
 #slash-command button p {
   margin-block: 0;
 }
+
+/* Maily sizes controls in rem against a 16px root; Twenty uses 13px. */
+@layer theme {
+  #mly-editor [data-tippy-root] [draggable='true'] button {
+    height: 20px !important;
+    width: 20px !important;
+  }
+
+  #mly-editor [data-tippy-root] button[data-state][class~='mly:size-7!'] {
+    height: 28px !important;
+    width: 28px !important;
+  }
+}
+
+#mly-editor [data-tippy-root] [class~='mly:size-3.5'] {
+  height: 14px;
+  width: 14px;
+}
+
+#mly-editor [data-tippy-root] [class~='mly:h-3'] {
+  height: 12px;
+}
+
+#mly-editor [data-tippy-root] [class~='mly:w-3'] {
+  width: 12px;
+}
+
+#mly-editor [data-tippy-root] [class~='mly:text-sm'] {
+  font-size: 14px;
+}
+
+/* Maily menus are portaled outside the editor. Keep active formatting visible
+   even when Twenty's global button styles share the page. */
+.mly-editor[data-state='true'] {
+  background-color: #f3f4f6 !important;
+  color: #111827 !important;
+}

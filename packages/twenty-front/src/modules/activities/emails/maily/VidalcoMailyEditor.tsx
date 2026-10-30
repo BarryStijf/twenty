@@ -1,6 +1,7 @@
 // Tiptap owns the document; refs retain its initial snapshot and serialize
 // asynchronous render/upload generations. Visible UI state uses useState.
 /* oxlint-disable twenty/no-state-useref */
+/* oxlint-disable twenty/no-hardcoded-colors */
 import { styled } from '@linaria/react';
 import { t } from '@lingui/core/macro';
 import { Editor as MailyEditor } from '@maily-to/core';
@@ -20,6 +21,7 @@ import {
 import { themeCssVariables } from 'twenty-ui/theme-constants';
 
 import { type UploadedImage } from '@/advanced-text-editor/types/UploadedImage';
+import { MailyEmailPreview } from './MailyEmailPreview';
 import { readMailyCampaignSource } from './mailyBodyContract';
 import { renderMailyCampaignBody } from './mailyRenderer';
 import { MAILY_CANVAS_THEME } from './mailyTheme';
@@ -32,8 +34,10 @@ import {
 } from './mailySaveBarrier';
 
 import '@maily-to/core/style.css';
+import 'tippy.js/dist/tippy.css';
 
 const StyledContainer = styled.div`
+  background: #ffffff;
   color: ${themeCssVariables.font.color.primary};
   flex: 1;
   min-height: 0;
@@ -54,12 +58,30 @@ const StyledContainer = styled.div`
     color: var(--maily-text-color);
     min-height: 360px;
   }
+  #mly-editor .tiptap > * {
+    outline: 1px solid transparent;
+    outline-offset: 3px;
+    transition: outline-color 120ms ease;
+  }
+  #mly-editor .tiptap > *:hover {
+    outline-color: rgba(107, 114, 128, 0.35);
+  }
+  #mly-editor .tiptap > .ProseMirror-selectednode {
+    outline: 2px solid #6b7280;
+  }
   #mly-editor .vidalco-maily-body {
     background: var(--maily-body-background);
     border: 0;
     margin-top: 0;
     padding: 0;
   }
+`;
+
+const StyledActionBar = styled.div`
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 auto 12px;
+  width: 100%;
 `;
 
 const StyledRenderingStatus = styled.span`
@@ -116,6 +138,7 @@ export const VidalcoMailyEditor = ({
   const currentTheme = useRef(canvasTheme);
   const [error, setError] = useState('');
   const [rendering, setRendering] = useState(false);
+  const [renderedBody, setRenderedBody] = useState(defaultValue);
   const revision = useRef(0);
   const availableNames = useMemo(
     () => new Set(variables.map(({ value }) => value.slice(2, -2))),
@@ -150,6 +173,7 @@ export const VidalcoMailyEditor = ({
         });
         if (publishingRevision !== revision.current) return;
         markMailyCampaignRendered(campaignId, body);
+        setRenderedBody(body);
         onChange(body);
         setError('');
       } catch (caught) {
@@ -219,16 +243,8 @@ export const VidalcoMailyEditor = ({
   return (
     <StyledContainer
       aria-label={t`Campaign email content`}
-      onKeyDown={(event) => {
-        if (
-          (event.key === '/' || event.key === '@') &&
-          event.target instanceof Element &&
-          event.target.closest('#mly-editor .ProseMirror')
-        ) {
-          event.stopPropagation();
-        }
-      }}
-      style={{ background: canvasTheme.pageBackground }}
+      onKeyDown={(event) => event.stopPropagation()}
+      onKeyUp={(event) => event.stopPropagation()}
     >
       {error && (
         <p role="alert">
@@ -238,6 +254,15 @@ export const VidalcoMailyEditor = ({
       <StyledRenderingStatus role="status" aria-live="polite">
         {rendering ? t`Rendering email…` : ''}
       </StyledRenderingStatus>
+      <StyledActionBar
+        style={{ maxWidth: `calc(${canvasTheme.width} + 80px)` }}
+      >
+        <MailyEmailPreview
+          body={renderedBody}
+          campaignId={campaignId}
+          rendering={rendering}
+        />
+      </StyledActionBar>
       <div
         style={
           {

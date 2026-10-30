@@ -22,7 +22,7 @@ const Fixture = () => {
   const [globalShortcutCount, setGlobalShortcutCount] = useState(0);
   useEffect(() => {
     const handleGlobalShortcut = (event: KeyboardEvent) => {
-      if (event.key === '/' || event.key === '@') {
+      if (event.key.length === 1 || event.key.startsWith('Arrow')) {
         setGlobalShortcutCount((count) => count + 1);
       }
     };
