@@ -5,17 +5,6 @@ import { styled } from '@linaria/react';
 import { t } from '@lingui/core/macro';
 import { Editor as MailyEditor } from '@maily-to/core';
 import {
-  button,
-  columns,
-  divider,
-  heading1,
-  heading2,
-  image,
-  section,
-  spacer,
-  text,
-} from '@maily-to/core/blocks';
-import {
   ImageUploadExtension,
   VariableExtension,
   getVariableSuggestions,
@@ -42,9 +31,6 @@ import {
   markMailyCampaignRendered,
 } from './mailySaveBarrier';
 
-import '@fontsource/montserrat/latin-400.css';
-import '@fontsource/montserrat/latin-600.css';
-import '@fontsource/montserrat/latin-700.css';
 import '@maily-to/core/style.css';
 
 const StyledContainer = styled.div`
@@ -58,18 +44,21 @@ const StyledContainer = styled.div`
     margin: 0 auto;
     max-width: 100%;
   }
+  #mly-editor .vidalco-maily-content {
+    box-sizing: border-box;
+    margin: 0 auto;
+    max-width: 100%;
+    padding: 0 40px 40px;
+  }
   #mly-editor .tiptap {
     color: var(--maily-text-color);
     min-height: 360px;
   }
-  #mly-editor,
-  #mly-editor .tiptap * {
-    font-family: Montserrat, Arial, sans-serif;
-  }
   #mly-editor .vidalco-maily-body {
     background: var(--maily-body-background);
-    border-radius: var(--maily-body-radius);
-    padding: var(--maily-body-padding);
+    border: 0;
+    margin-top: 0;
+    padding: 0;
   }
 `;
 
@@ -84,23 +73,6 @@ const StyledRenderingStatus = styled.span`
   white-space: nowrap;
   width: 1px;
 `;
-
-const BLOCKS = [
-  {
-    title: 'Maily',
-    commands: [
-      text,
-      heading1,
-      heading2,
-      button,
-      image,
-      divider,
-      spacer,
-      section,
-      columns,
-    ],
-  },
-];
 
 type VidalcoMailyEditorProps = {
   campaignId: string;
@@ -269,11 +241,9 @@ export const VidalcoMailyEditor = ({
       <div
         style={
           {
-            maxWidth: canvasTheme.width,
+            maxWidth: `calc(${canvasTheme.width} + 80px)`,
             margin: 'auto',
             '--maily-body-background': canvasTheme.bodyBackground,
-            '--maily-body-padding': canvasTheme.padding,
-            '--maily-body-radius': canvasTheme.cornerRadius,
             '--maily-text-color': canvasTheme.textColor,
           } as React.CSSProperties
         }
@@ -281,11 +251,14 @@ export const VidalcoMailyEditor = ({
         <MailyEditor
           contentJson={initialContent.current}
           extensions={extensions}
-          blocks={BLOCKS}
           config={{
+            hasMenuBar: false,
             autofocus: false,
             immediatelyRender: false,
             bodyClassName: 'vidalco-maily-body',
+            contentClassName: 'vidalco-maily-content',
+            toolbarClassName: 'vidalco-maily-toolbar',
+            spellCheck: false,
           }}
           onUpdate={(editor) => {
             currentContent.current = editor.getJSON();

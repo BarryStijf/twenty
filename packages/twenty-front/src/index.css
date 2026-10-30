@@ -68,12 +68,3 @@ form {
 #slash-command button p {
   margin-block: 0;
 }
-
-/* Shared Maily toolbar buttons, including menus portaled to body. */
-button.mly-editor[class~='mly:size-7!'] {
-  --mly-spacing: calc(30px / 7);
-}
-
-button.mly-editor[class~='mly:size-7!'] > svg {
-  --mly-spacing: 5px;
-}

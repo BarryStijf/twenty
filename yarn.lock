@@ -6826,13 +6826,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@fontsource/montserrat@npm:5.3.0":
-  version: 5.3.0
-  resolution: "@fontsource/montserrat@npm:5.3.0"
-  checksum: 10c0/6670ec471a9ae9cfa89593a11ba62062a9797049d0f93825f106b1bddd0d46f930ace87e79e56ebbd4a56186ff07844f073c2f2f4f1aca85115dde4cc02d8135
-  languageName: node
-  linkType: hard
-
 "@formatjs/icu-messageformat-parser@npm:^3.5.16":
   version: 3.5.17
   resolution: "@formatjs/icu-messageformat-parser@npm:3.5.17"
@@ -51832,7 +51825,6 @@ __metadata:
     "@floating-ui/react": "npm:^0.24.3"
     "@fontsource/dm-mono": "npm:^5.2.7"
     "@fontsource/inter": "npm:^5.2.8"
-    "@fontsource/montserrat": "npm:5.3.0"
     "@graphiql/plugin-explorer": "npm:^5.1.2"
     "@graphiql/react": "npm:^0.37.6"
     "@graphql-codegen/cli": "npm:^6.3.1"

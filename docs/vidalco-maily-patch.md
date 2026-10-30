@@ -116,7 +116,6 @@ upload callback are only test doubles; production integration uses native Twenty
 
 - `@maily-to/core`: **0.3.7**, exact.
 - `@maily-to/render`: **0.2.3**, exact.
-- `@fontsource/montserrat`: **5.3.0**, exact; editor font is locally bundled.
 - `@vidalco/tiptap-core-v2`: npm alias of **@tiptap/core 2.27.3**, for Maily's JSONContent type.
 - Package extension supplies **@tiptap/extension-code-block 2.27.3** inside Maily's dependency tree.
 - Lockfile deduplicates `prosemirror-model` to **1.25.12** within all existing compatible ranges.
@@ -125,6 +124,13 @@ Twenty uses Tiptap 3.30.5. Passing a Maily/Tiptap-2 Editor into Twenty's Tiptap-
 The design bridge therefore owns an independent native Tiptap-3 document with only canvas attributes.
 It exposes the existing `Editor` interface to `activeEmailEditorState` and `useCampaignCanvasWidth`.
 Maily's selection/bubble menus stay inside Maily; the native Design panel controls page-level settings.
+
+The editor uses Maily's unmodified default slash-command registry and the same core configuration as the
+Maily Playground: no fixed menu bar, Inter UI typography, a borderless body and 40px horizontal editor padding.
+The surrounding Twenty canvas keeps its configurable email width. This exposes all 21 standard blocks,
+Custom HTML, and the three built-in header and footer templates. Twenty-specific code only supplies variables,
+native image upload, page design and persistence.
+Outgoing email rendering remains branded with the Vidalco Montserrat theme.
 
 The initial browser test caught two ProseMirror-model constructors loaded together; plain typing failed.
 The compatible lockfile deduplication fixed this. This must be regression-tested after dependency updates.
@@ -183,6 +189,11 @@ document containing a nonempty fallback is rejected, rather than silently discar
 resolution/fallbacks requires a separately tested server contract, with permissions and a project-selection
 rule. These relation variables are explicitly outside the first production rollout.
 
+Maily's Repeat block is available and its editable source round-trips, matching the Playground. The current
+native campaign variable catalog is scalar, however, so no iterable CRM field is offered for a data-driven
+loop. Repeat content without iterable data is omitted by Maily's renderer rather than expanded with invented
+values.
+
 ## Test and send path
 
 ```text
@@ -220,9 +231,10 @@ provider credentials, isolated data and blocked outbound provider traffic. Merel
 - Full frontend oxfmt check: **passed**, over 9,751 files.
 - Full frontend direct `tsgo -p tsconfig.json --noEmit`: **passed**.
 - Complete frontend Vite production build: **passed**; no chunk-size-limit override.
-- Browser test: **passed** — real Maily component, typing, @voornaam, slash commands, heading, button,
-  section, columns, mock image callback/fileId, source serialization, browser HTML generation and reload.
-- Native contract tests: **6 passed** — parser/source preservation, real test/batch compilers, escaping,
+- Browser tests: **passed** — Playground styling and complete block/template registry, formerly omitted block
+  insertion/rendering, typing, @voornaam, slash commands, heading, button, section, columns, mock image
+  callback/fileId, source serialization, browser HTML generation and reload.
+- Native contract tests: **7 passed** — parser/source preservation, real test/batch compilers, escaping,
   temporary image URL rejection, unsupported-variable rejection, send barrier and ordered saves.
   No sender/provider action is executed.
 - Existing native `usePersistedCampaignDraft` Jest suite: **4 passed**.
