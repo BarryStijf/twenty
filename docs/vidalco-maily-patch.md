@@ -1,5 +1,12 @@
 # Vidalco Maily patch — Twenty v2.42.6
 
+## Vervolg: gecontroleerde productie-uitrol
+
+De eerder voorbereide stagingconfiguratie blijft uitsluitend als historisch testartefact bewaard en wordt niet
+uitgevoerd. De gekozen route is een gecontroleerde directe uitrol na een schone commit, volledige lokale checks,
+een verse gevalideerde productiebackup en een immutable rollbackdigest. De relationele resolver is niet aan de
+native sendflow gekoppeld; bedrijf, projectnaam en klantadviseur worden daarom niet in de editor aangeboden.
+
 ## Status and scope
 
 Local implementation on branch `feature/vidalco-maily-editor`, based on the official tag
@@ -8,9 +15,8 @@ Clone: `C:\DEV\twenty-vidalco`. No production API requests, deployment, database
 record edits, Docker/Portainer changes or email delivery were performed in this phase.
 
 **This is a locally built and component/contract-tested patch, not a completed production acceptance test.**
-The full database-backed CRM scenario is still blocked by the lack of a local backend/Docker.
-Company/project/adviser personalization is not silently invented; unsupported native bindings fail closed.
-Do not deploy this patch until the outstanding staging checks below pass.
+Company/project/adviser personalization is not silently invented or offered. Production deployment requires
+all local checks, a verified backup and an immutable custom image; acceptance then uses one synthetic campaign.
 
 ## Technical decisions: A / B / C
 
@@ -68,7 +74,9 @@ Paths below are relative to the clone root.
 | `packages/twenty-front/package.json` | Pinned Maily, Montserrat, isolated Tiptap-2 type import |
 | `yarn.lock` | Dependency resolution; deduplicated ProseMirror model |
 | `.yarnrc.yml` | Supplies missing Tiptap-2 code-block peer for Maily |
-| `packages/twenty-front/src/modules/activities/emails/components/CampaignBodyField.tsx` | Lazy Maily editor for empty/new or marked Maily campaigns; legacy branch preserved |
+| `packages/twenty-front/src/modules/activities/emails/components/CampaignBodyField.tsx` | Lazy Maily editor only for explicitly marked Maily campaigns; legacy branch preserved |
+| `packages/twenty-front/src/modules/command-menu-item/engine-command/global/components/ComposeCampaignCommand.tsx` | Creates new campaigns with an explicit versioned Maily marker |
+| `packages/twenty-shared/src/utils/tiptap/list-campaign-variables-for-fields.ts` | Exposes primary email and first address line through the native sender contract |
 | `packages/twenty-front/src/modules/activities/emails/hooks/useCampaignBodyState.ts` | Exposes native `markDirty` during async rendering |
 | `packages/twenty-front/src/modules/activities/emails/hooks/usePersistedCampaignDraft.ts` | Exposes `markDirty`; acknowledges actual network persistence and serializes Maily body saves |
 | `packages/twenty-front/src/modules/activities/emails/hooks/useSendMessageCampaign.ts` | Refuses send while Maily rendering/saving failed or is pending |
@@ -76,8 +84,9 @@ Paths below are relative to the clone root.
 | `packages/twenty-front/src/modules/side-panel/pages/send-campaign-test/components/SidePanelSendCampaignTestPage.tsx` | Passes campaignId to the local save barrier |
 | `packages/twenty-sdk/rollup.config.sdk-dts.mjs` | Build portability: `path.isAbsolute` recognizes Windows absolute paths when bundling declarations |
 
-**No Twenty server source, entity, metadata field, database migration, send resolver or Dockerfile is changed.**
-The SDK build fix is independent of the editor and can be dropped when upstream supports Windows paths.
+No entity, metadata field, database migration, send resolver or Dockerfile is changed. The shared campaign
+variable catalog is consumed by both frontend and server. The isolated relation prototype is not imported by
+the sendflow. The SDK build fix is independent of the editor and can be dropped when upstream supports Windows paths.
 
 ## New files
 
@@ -123,7 +132,8 @@ There is no forced Tiptap-major upgrade in the existing Twenty editor stack.
 
 ## Persistence and existing campaigns
 
-- Empty `null`/empty-string bodies use Maily. No initial template or body write happens on mount.
+- New campaigns are created with an explicit versioned Maily marker.
+- Empty existing bodies remain in the native editor and are never inferred to be Maily.
 - A valid `attrs.vidalcoMaily` marker restores Maily source; the native draft autosave updates bodyTemplate.
 - Unmarked existing canonical documents continue using **the original native editor and insert rail**.
 - No automatic conversion, reset or destructive migration is implemented.
@@ -133,7 +143,7 @@ There is no forced Tiptap-major upgrade in the existing Twenty editor stack.
 - Test/send are blocked until the latest rendered body has a successful persistence response.
 - Reload while unsaved invokes the browser's beforeunload protection.
 
-Remaining staging checks: navigation/unmount during a pending render, loss of network during autosave,
+Remaining production acceptance checks: navigation/unmount during a pending render, loss of network during autosave,
 multi-tab/AI edits, server normalization of extra attributes, duplicate-campaign behavior and access denial.
 Twenty's existing draft policy is last-write-wins, not collaborative/optimistic-concurrency storage.
 
@@ -160,18 +170,18 @@ a local Twenty backend has not been exercised**, since no backend/Docker is avai
 | Volledige naam | `fullName` | Native computed variable |
 | E-mail | `emails.primaryEmail` | Native Person composite field |
 | Adres | `adres.addressStreet1` | Requires the workspace's custom Person `adres` field; street line only |
-| Bedrijf | `company.name` | Not supported by the current native scalar-only variable service |
-| Projectnaam | `projectnaam` | No proven Person scalar binding; a project-selection rule is needed |
-| Klantadviseur | `klantadviseur.name` | Native relation traversal is not implemented |
+| Bedrijf | — | Not offered; relation traversal is not integrated |
+| Projectnaam | — | Not offered; an explicit project-selection rule is required |
+| Klantadviseur | — | Not offered; relation traversal is not integrated |
 
-All eight labels are defined. Availability is checked against `useCampaignEmailEditorVariables`, not assumed.
-Unsupported selections are marked invalid and prevent export/save/send, with an error. **It would be false
-to claim all eight variables can already be personalized by the unmodified server.**
+Only the five supported labels are offered. Availability is checked against
+`useCampaignEmailEditorVariables`, not assumed. Existing source containing an unknown variable fails export
+and remains unsaved instead of substituting an empty value.
 
 Native campaign batch substitution also has no Maily fallback syntax. The fallback input is hidden and a
 document containing a nonempty fallback is rejected, rather than silently discarding it. Extending relation
 resolution/fallbacks requires a separately tested server contract, with permissions and a project-selection
-rule. This is an outstanding requirement before complete acceptance of the requested feature set.
+rule. These relation variables are explicitly outside the first production rollout.
 
 ## Test and send path
 

@@ -1,0 +1,22 @@
+{
+  "workspaceName": "Vidalco Maily Staging",
+  "person": {
+    "name": { "firstName": "Barry", "lastName": "Test" },
+    "emails": { "primaryEmail": "test@example.com", "additionalEmails": [] }
+  },
+  "company": { "name": "Vidalco Testbedrijf" },
+  "opportunity": { "name": "Testproject Urk" },
+  "advisor": { "name": { "firstName": "Test", "lastName": "Adviseur" } },
+  "messageList": { "name": "Alleen synthetische ontvangers" },
+  "messageCampaign": {
+    "name": "Maily integratietest",
+    "subject": "Lokale Maily integratietest",
+    "bodyTemplate": ""
+  },
+  "sender": "staging@example.com",
+  "legacyCampaign": {
+    "name": "Native canvas regressietest",
+    "subject": "Originele inhoud behouden",
+    "bodyTemplate": "{\"type\":\"doc\",\"attrs\":{\"schemaVersion\":1,\"canvasTheme\":{}},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Ongewijzigde native testcampagne\"}]}]}"
+  }
+}

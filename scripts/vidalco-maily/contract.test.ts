@@ -5,8 +5,8 @@ import { render, reactMarkupFromJSON, toPlainText } from 'twenty-emails';
 
 import { renderMailyCampaignBody } from '../../packages/twenty-front/src/modules/activities/emails/maily/mailyRenderer';
 import {
+  createEmptyMailyCampaignBody,
   readMailyCampaignSource,
-  isNewMailyCampaign,
 } from '../../packages/twenty-front/src/modules/activities/emails/maily/mailyBodyContract';
 import { MAILY_CANVAS_THEME } from '../../packages/twenty-front/src/modules/activities/emails/maily/mailyTheme';
 import {
@@ -90,16 +90,46 @@ test('Maily source survives a canonical Twenty round trip and native rendering',
   assert.equal(replacements.v_h_0, '&lt;Sanne &amp; Co&gt;');
 });
 
-test('existing Twenty campaigns are not converted or mistaken for new campaigns', () => {
+test('only explicitly marked campaigns use Maily', () => {
   const native = JSON.stringify({
     type: 'doc',
     attrs: { schemaVersion: 1, canvasTheme: {} },
     content: [{ type: 'paragraph' }],
   });
   assert.equal(readMailyCampaignSource(native), null);
-  assert.equal(isNewMailyCampaign(native), false);
-  assert.equal(isNewMailyCampaign(''), true);
+  assert.equal(readMailyCampaignSource(''), null);
   assert.equal(readMailyCampaignSource('{broken'), null);
+  const emptyMaily = createEmptyMailyCampaignBody(MAILY_CANVAS_THEME);
+  assert.deepEqual(readMailyCampaignSource(emptyMaily)?.contentJson, {
+    type: 'doc',
+    content: [{ type: 'paragraph' }],
+  });
+});
+
+test('required recipient variables use the native campaign contract', async () => {
+  const variableNames = [
+    ['voornaam', 'name.firstName'],
+    ['achternaam', 'name.lastName'],
+    ['volledige_naam', 'fullName'],
+    ['email', 'emails.primaryEmail'],
+    ['adres', 'adres.addressStreet1'],
+  ] as const;
+  const body = await renderMailyCampaignBody({
+    contentJson: {
+      type: 'doc',
+      content: variableNames.map(([id]) => ({
+        type: 'paragraph',
+        content: [{ type: 'variable', attrs: { id } }],
+      })),
+    },
+    canvasTheme: MAILY_CANVAS_THEME,
+    imageFileIds: {},
+    availableNames: new Set(variableNames.map(([, nativeName]) => nativeName)),
+  });
+  assert.deepEqual(
+    [...collectCampaignVariableNamesFromTemplates({ bodyTemplate: body })],
+    variableNames.map(([, nativeName]) => nativeName),
+  );
 });
 
 test('temporary upload URLs are never persisted as campaign source', async () => {

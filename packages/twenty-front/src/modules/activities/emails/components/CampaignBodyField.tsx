@@ -16,7 +16,6 @@ import { AdvancedTextEditorInsertRail } from '@/advanced-text-editor/components/
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 import {
   hasMailyCampaignMarker,
-  isNewMailyCampaign,
   readMailyCampaignSource,
 } from '@/activities/emails/maily/mailyBodyContract';
 
@@ -55,9 +54,9 @@ export const CampaignBodyField = ({
 
   const [bodyEditor, setBodyEditor] = useState<Editor | null>(null);
   // Existing native documents are never auto-converted or replaced on mount.
-  const usesMaily =
-    isNewMailyCampaign(campaign.bodyTemplate) ||
-    isDefined(readMailyCampaignSource(campaign.bodyTemplate ?? ''));
+  const usesMaily = isDefined(
+    readMailyCampaignSource(campaign.bodyTemplate ?? ''),
+  );
   const hasInvalidMailySource =
     !usesMaily && hasMailyCampaignMarker(campaign.bodyTemplate ?? '');
 

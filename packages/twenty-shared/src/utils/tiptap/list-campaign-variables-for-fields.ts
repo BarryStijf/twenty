@@ -33,6 +33,12 @@ const COMPOSITE_CAMPAIGN_VARIABLE_SUBFIELDS: Partial<
     { subFieldName: 'firstName', subFieldLabel: 'First name' },
     { subFieldName: 'lastName', subFieldLabel: 'Last name' },
   ],
+  [FieldMetadataType.EMAILS]: [
+    { subFieldName: 'primaryEmail', subFieldLabel: 'Primary email' },
+  ],
+  [FieldMetadataType.ADDRESS]: [
+    { subFieldName: 'addressStreet1', subFieldLabel: 'Address' },
+  ],
 };
 
 export const listCampaignVariablesForFields = (

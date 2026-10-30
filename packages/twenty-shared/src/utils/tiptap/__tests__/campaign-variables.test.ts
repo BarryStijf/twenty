@@ -24,10 +24,11 @@ describe('listCampaignVariablesForFields', () => {
     ]);
   });
 
-  it('should expand the name composite and skip contact-detail composites', () => {
+  it('should expand supported person composites', () => {
     const definitions = listCampaignVariablesForFields([
       { name: 'name', label: 'Name', type: FieldMetadataType.FULL_NAME },
       { name: 'emails', label: 'Emails', type: FieldMetadataType.EMAILS },
+      { name: 'adres', label: 'Address', type: FieldMetadataType.ADDRESS },
       {
         name: 'linkedinLink',
         label: 'LinkedIn',
@@ -39,6 +40,8 @@ describe('listCampaignVariablesForFields', () => {
     expect(definitions.map((definition) => definition.name)).toEqual([
       'name.firstName',
       'name.lastName',
+      'emails.primaryEmail',
+      'adres.addressStreet1',
     ]);
 
     expect(definitions[0].label).toBe('Name · First name');

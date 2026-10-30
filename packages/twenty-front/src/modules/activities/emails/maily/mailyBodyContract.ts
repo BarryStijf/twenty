@@ -1,5 +1,9 @@
 import { type JSONContent } from '@vidalco/tiptap-core-v2';
-import { parseCanonicalEmailDocument, parseJson } from 'twenty-shared/utils';
+import {
+  type CanvasTheme,
+  parseCanonicalEmailDocument,
+  parseJson,
+} from 'twenty-shared/utils';
 import { z } from 'zod';
 
 import { type MailyCampaignBody, type MailyCampaignSource } from './types';
@@ -44,12 +48,27 @@ export const hasMailyCampaignMarker = (body: string): boolean => {
   return marker.success && Object.hasOwn(marker.data.attrs, 'vidalcoMaily');
 };
 
-export const isNewMailyCampaign = (body: string | null | undefined): boolean =>
-  body === null || body === undefined || body.trim() === '';
-
 export const serializeMailyCampaignBody = (body: MailyCampaignBody): string => {
   const result = parseCanonicalEmailDocument(body);
   if (!result.success)
     throw new Error(`Invalid Twenty email document: ${result.error}`);
   return JSON.stringify(body);
 };
+
+export const createEmptyMailyCampaignBody = (
+  canvasTheme: CanvasTheme,
+): string =>
+  serializeMailyCampaignBody({
+    type: 'doc',
+    attrs: {
+      schemaVersion: 1,
+      canvasTheme,
+      vidalcoMaily: {
+        format: 'vidalco-maily',
+        version: 1,
+        contentJson: { type: 'doc', content: [{ type: 'paragraph' }] },
+        imageFileIds: {},
+      },
+    },
+    content: [{ type: 'html', attrs: { html: '' } }],
+  });

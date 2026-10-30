@@ -1,0 +1,111 @@
+name: vidalco-maily-staging
+
+x-environment: &environment
+  NODE_ENV: production
+  NODE_OPTIONS: --max-old-space-size=6144
+  NODE_PORT: '3000'
+  SERVER_URL: http://localhost:3030
+  PG_DATABASE_URL: postgres://vidalco_stage:local-test-only@db:5432/vidalco_maily_stage
+  REDIS_URL: redis://redis:6379
+  STORAGE_TYPE: local
+  APP_SECRET: vidalco-local-staging-only-not-a-production-secret-2026
+  EMAIL_DRIVER: LOGGER
+  EMAILING_DOMAIN_DRIVER: LOG
+  EMAIL_FROM_ADDRESS: staging@example.com
+  EMAIL_FROM_NAME: Vidalco Staging
+  ENABLE_REAL_EMAIL_SEND: 'false'
+  IS_BILLING_ENABLED: 'false'
+  SIGN_IN_PREFILLED: 'false'
+  TELEMETRY_ENABLED: 'false'
+
+services:
+  server:
+    image: vidalco/twenty-maily:local-staging
+    build:
+      context: ../..
+      dockerfile: packages/twenty-docker/twenty/Dockerfile
+      target: twenty
+      args:
+        APP_VERSION: 2.42.6-vidalco-maily-staging
+    environment:
+      <<: *environment
+      DISABLE_DB_MIGRATIONS: 'false'
+      DISABLE_CRON_JOBS_REGISTRATION: 'false'
+    ports:
+      - '127.0.0.1:3030:3000'
+    volumes:
+      - storage:/app/packages/twenty-server/.local-storage
+    networks: [isolated]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, curl, --fail, http://localhost:3000/healthz]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+    mem_limit: 8g
+
+  worker:
+    image: vidalco/twenty-maily:local-staging
+    command: [yarn, 'worker:prod']
+    environment:
+      <<: *environment
+      NODE_OPTIONS: --max-old-space-size=2048
+      DISABLE_DB_MIGRATIONS: 'true'
+      DISABLE_CRON_JOBS_REGISTRATION: 'true'
+    volumes:
+      - storage:/app/packages/twenty-server/.local-storage
+    networks: [isolated]
+    depends_on:
+      server: { condition: service_healthy }
+    mem_limit: 3g
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: vidalco_stage
+      POSTGRES_PASSWORD: local-test-only
+      POSTGRES_DB: vidalco_maily_stage
+    volumes:
+      - database:/var/lib/postgresql/data
+      - backups:/backups
+    networks: [isolated]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U vidalco_stage -d vidalco_maily_stage']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 1g
+
+  redis:
+    image: redis:7-alpine
+    command:
+      [
+        redis-server,
+        --appendonly,
+        'yes',
+        --maxmemory,
+        256mb,
+        --maxmemory-policy,
+        noeviction,
+      ]
+    volumes:
+      - redis-data:/data
+    networks: [isolated]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+
+networks:
+  isolated:
+    internal: true
+
+volumes:
+  database:
+  redis-data:
+  storage:
+  backups:
