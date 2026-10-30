@@ -5,6 +5,10 @@ const insertBlock = async (page: Page, name: string) => {
   await page.keyboard.press('Control+End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('/');
+  await expect(page.locator('#slash-command button p').first()).toHaveCSS(
+    'margin-block-start',
+    '0px',
+  );
   await page.getByText(name, { exact: true }).last().click();
 };
 
@@ -24,17 +28,25 @@ test('Maily native UX, browser HTML rendering and editable source round trip', a
   await expect(editor).toBeVisible();
   await expect(editor).toHaveCSS('font-family', /Montserrat/);
   await expect(editor).toHaveAttribute('contenteditable', 'true');
+  await expect(page.getByRole('status')).toHaveCSS('position', 'absolute');
+  const toolbarButton = page
+    .locator("#mly-editor button.mly-editor[class~='mly:size-7!']")
+    .first();
+  await expect(toolbarButton).toHaveCSS('width', '30px');
+  await expect(toolbarButton.locator('svg')).toHaveCSS('width', '15px');
   await editor.locator('p').first().click();
   await page.keyboard.type('Browser test ');
   expect(errors).toEqual([]);
   await expect(editor).toContainText('Browser test');
   await page.keyboard.type('@voor');
+  await expect(page.getByTestId('global-shortcut-count')).toHaveText('0');
   await page
     .locator('[data-tippy-root]')
     .getByRole('button', { name: 'Voornaam', exact: true })
     .click();
   await page.keyboard.press('Escape');
   await insertBlock(page, 'Heading 1');
+  await expect(page.getByTestId('global-shortcut-count')).toHaveText('0');
   await page.keyboard.type('Maily hoofdkop');
   await insertBlock(page, 'Button');
   await insertBlock(page, 'Section');

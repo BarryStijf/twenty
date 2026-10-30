@@ -1,8 +1,10 @@
 import { i18n } from '@lingui/core';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VidalcoMailyEditor } from '../../../packages/twenty-front/src/modules/activities/emails/maily/VidalcoMailyEditor';
 import { markMailyCampaignSaved } from '../../../packages/twenty-front/src/modules/activities/emails/maily/mailySaveBarrier';
+
+import '../../../packages/twenty-front/src/index.css';
 
 i18n.loadAndActivate({ locale: 'en', messages: {} });
 const VARIABLES = [
@@ -17,6 +19,16 @@ const Fixture = () => {
     () => localStorage.getItem('maily-test-body') ?? '',
   );
   const [body, setBody] = useState(initial);
+  const [globalShortcutCount, setGlobalShortcutCount] = useState(0);
+  useEffect(() => {
+    const handleGlobalShortcut = (event: KeyboardEvent) => {
+      if (event.key === '/' || event.key === '@') {
+        setGlobalShortcutCount((count) => count + 1);
+      }
+    };
+    document.addEventListener('keydown', handleGlobalShortcut);
+    return () => document.removeEventListener('keydown', handleGlobalShortcut);
+  }, []);
   const onChange = useCallback((value: string) => {
     localStorage.setItem('maily-test-body', value);
     setBody(value);
@@ -39,6 +51,9 @@ const Fixture = () => {
       />
       <output data-testid="saved-source" style={{ display: 'none' }}>
         {body}
+      </output>
+      <output data-testid="global-shortcut-count" style={{ display: 'none' }}>
+        {globalShortcutCount}
       </output>
     </>
   );

@@ -73,6 +73,18 @@ const StyledContainer = styled.div`
   }
 `;
 
+const StyledRenderingStatus = styled.span`
+  border: 0;
+  clip: rect(0, 0, 0, 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+`;
+
 const BLOCKS = [
   {
     title: 'Maily',
@@ -235,6 +247,15 @@ export const VidalcoMailyEditor = ({
   return (
     <StyledContainer
       aria-label={t`Campaign email content`}
+      onKeyDown={(event) => {
+        if (
+          (event.key === '/' || event.key === '@') &&
+          event.target instanceof Element &&
+          event.target.closest('#mly-editor .ProseMirror')
+        ) {
+          event.stopPropagation();
+        }
+      }}
       style={{ background: canvasTheme.pageBackground }}
     >
       {error && (
@@ -242,7 +263,9 @@ export const VidalcoMailyEditor = ({
           {t`Changes could not be saved:`} {error}
         </p>
       )}
-      {rendering && <span role="status">{t`Rendering email…`}</span>}
+      <StyledRenderingStatus role="status" aria-live="polite">
+        {rendering ? t`Rendering email…` : ''}
+      </StyledRenderingStatus>
       <div
         style={
           {
