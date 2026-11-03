@@ -189,7 +189,7 @@ export class AgentChatSharingService {
     operationType: OperationType;
   }) {
     return this.findThreadWithContextPermissions({
-      authContext: await this.getAuthContext(args),
+      authContext: await this.getAuthContextOrThrow(args),
       threadId: args.threadId,
       operationType,
     });
@@ -264,7 +264,7 @@ export class AgentChatSharingService {
       return [];
     }
 
-    const authContext = await this.getAuthContext(args);
+    const authContext = await this.getAuthContextOrThrow(args);
 
     // Each id is a query parameter, so a long chat history is checked in
     // batches that stay well under PostgreSQL's parameter limit
@@ -299,7 +299,7 @@ export class AgentChatSharingService {
     memberIds: string[];
   }): Promise<string[]> {
     const chatMemberIds = await this.filterMemberIds(memberIds, (memberId) =>
-      this.getAuthContext({
+      this.getAuthContextOrThrow({
         workspaceId: args.workspaceId,
         workspaceMemberId: memberId,
       }).then(() => true),
@@ -313,7 +313,7 @@ export class AgentChatSharingService {
     const recordTarget = {
       objectMetadataId: objectMetadata.id,
       recordId: args.threadId,
-      authContext: await this.getAuthContext(args),
+      authContext: await this.getAuthContextOrThrow(args),
     };
     const sharing = await this.recordSharingService.getSharing(recordTarget);
 
@@ -369,7 +369,7 @@ export class AgentChatSharingService {
       return [];
     }
 
-    const authContext = await this.getAuthContext({
+    const authContext = await this.getAuthContextOrThrow({
       workspaceId,
       workspaceMemberId,
     });
@@ -449,7 +449,7 @@ export class AgentChatSharingService {
     // checked by the caller, as the member must be able to reach it
     channelId?: string;
   }): Promise<AgentChatThreadWorkspaceEntity> {
-    const authContext = await this.getAuthContext(args);
+    const authContext = await this.getAuthContextOrThrow(args);
     const objectMetadata = await this.getThreadObjectMetadata(args.workspaceId);
     const participantObjectMetadataId =
       await this.getParticipantObjectMetadataId(args.workspaceId);
@@ -550,7 +550,7 @@ export class AgentChatSharingService {
   async claimUnownedThreadForRun(
     args: AgentChatThreadAccessArgs,
   ): Promise<AgentChatThreadWorkspaceEntity | null> {
-    const authContext = await this.getAuthContext(args);
+    const authContext = await this.getAuthContextOrThrow(args);
 
     await this.validateThreadCreationIsPermitted({
       authContext,
@@ -683,7 +683,7 @@ export class AgentChatSharingService {
   async restoreThreadWithAccess(
     args: AgentChatThreadAccessArgs,
   ): Promise<AgentChatThreadWorkspaceEntity> {
-    const authContext = await this.getAuthContext(args);
+    const authContext = await this.getAuthContextOrThrow(args);
     const objectMetadata = await this.getThreadObjectMetadata(args.workspaceId);
     // preloaded before reserving a core connection; sharing changes and domain writes then serialize on the same grant/record locks
     return this.workspaceOrmManager.executeInWorkspaceContext(
@@ -728,7 +728,7 @@ export class AgentChatSharingService {
     );
   }
 
-  async getAuthContext(
+  async getAuthContextOrThrow(
     args: Omit<AgentChatThreadAccessArgs, 'threadId'> & {
       applicationId?: string | null;
       agentId?: string;
@@ -757,7 +757,7 @@ export class AgentChatSharingService {
         isDefined(authContext.application) &&
         isOAuthOnlyApplication(authContext.application);
 
-      return this.getAuthContext({
+      return this.getAuthContextOrThrow({
         workspaceId: authContext.workspace.id,
         workspaceMemberId: authContext.workspaceMemberId,
         applicationId: isOAuthOnlyApplicationCaller
