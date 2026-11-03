@@ -240,7 +240,7 @@ export class AgentChatChannelService {
     authContext,
     channelId,
   }: {
-    authContext: AgentInboxCallerAuthContext;
+    authContext: Pick<AgentInboxCallerAuthContext, 'workspace' | 'application'>;
     channelId: string;
   }): Promise<FlatAgentChatChannelWithRoleIds> {
     const channel = await this.channelMetadataService.findChannelOrThrow({
