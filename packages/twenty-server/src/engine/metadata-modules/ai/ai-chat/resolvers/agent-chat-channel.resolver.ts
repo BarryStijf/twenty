@@ -35,6 +35,7 @@ import { AgentChatChannelService } from 'src/engine/metadata-modules/ai/ai-chat/
 import { AgentChatChannelThreadsService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-channel-threads.service';
 import { AgentChatThreadTriageService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-thread-triage.service';
 import { AgentChatThreadService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-thread.service';
+import { getAgentInboxCallerAuthContextOrThrow } from 'src/engine/metadata-modules/ai/ai-chat/utils/get-agent-inbox-caller-auth-context-or-throw.util';
 import { PermissionsService } from 'src/engine/permissions/permissions.service';
 import { IS_CUSTOM_DEPRECATION_REASON } from 'src/engine/metadata-modules/utils/constants/is-custom-deprecation-reason.constant';
 import { AiGraphqlApiExceptionInterceptor } from 'src/engine/metadata-modules/ai/interceptors/ai-graphql-api-exception.interceptor';
@@ -50,7 +51,7 @@ import { WorkspaceMigrationGraphqlApiExceptionInterceptor } from 'src/engine/wor
     },
     apiKey: false,
     oauthClient: { withUser: true, withoutUser: false },
-    application: { withUser: true, withoutUser: false },
+    application: { withUser: true, withoutUser: true },
   }),
   SettingsPermissionGuard(PermissionFlagType.AI),
 )
@@ -99,8 +100,6 @@ export class AgentChatChannelResolver {
     filter: AgentChatChannelThreadFilter | null,
     @Args('first', { type: () => Int, nullable: true }) first: number | null,
     @Args('after', { type: () => String, nullable: true }) after: string | null,
-    @AuthWorkspaceMemberId() workspaceMemberId: string,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
   ): Promise<AgentChatChannelThreadIdsDTO> {
     return this.channelThreadsService.findThreadIds({
       channelId,
@@ -109,26 +108,21 @@ export class AgentChatChannelResolver {
       filter,
       first,
       after,
-      workspaceMemberId,
-      workspaceId,
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
   }
 
   @Query(() => [AgentChatChannelSummaryDTO])
-  async agentChatChannelSummaries(
-    @AuthWorkspaceMemberId() workspaceMemberId: string,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
-  ): Promise<AgentChatChannelSummaryDTO[]> {
+  async agentChatChannelSummaries(): Promise<AgentChatChannelSummaryDTO[]> {
     return this.channelThreadsService.findSummaries({
-      workspaceMemberId,
-      workspaceId,
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
   }
 
   @Query(() => [AgentChatChannelDTO])
   async agentChatChannels(
-    @AuthWorkspaceMemberId() workspaceMemberId: string,
-    @AuthUserWorkspaceId() userWorkspaceId: string,
+    @AuthUserWorkspaceId({ allowUndefined: true })
+    userWorkspaceId: string | undefined,
     @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
     @AuthApplication({ allowUndefined: true })
     callingApplication: FlatApplication | undefined,
@@ -143,14 +137,26 @@ export class AgentChatChannelResolver {
       });
 
     return this.channelService.findChannels({
-      workspaceId,
-      workspaceMemberId,
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
       canManageChannels,
     });
   }
 
   @Query(() => [AgentChatChannelRoleDTO])
-  @UseGuards(SettingsPermissionGuard(PermissionFlagType.AI_SETTINGS))
+  @UseGuards(
+    AuthPrincipalGuard({
+      userSession: {
+        standard: true,
+        impersonated: true,
+        playground: true,
+        workspaceAgnostic: false,
+      },
+      apiKey: false,
+      oauthClient: { withUser: true, withoutUser: false },
+      application: { withUser: true, withoutUser: false },
+    }),
+    SettingsPermissionGuard(PermissionFlagType.AI_SETTINGS),
+  )
   async agentChatChannelRoles(
     @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
   ): Promise<AgentChatChannelRoleDTO[]> {
@@ -158,7 +164,20 @@ export class AgentChatChannelResolver {
   }
 
   @Mutation(() => AgentChatChannelDTO)
-  @UseGuards(SettingsPermissionGuard(PermissionFlagType.AI_SETTINGS))
+  @UseGuards(
+    AuthPrincipalGuard({
+      userSession: {
+        standard: true,
+        impersonated: true,
+        playground: true,
+        workspaceAgnostic: false,
+      },
+      apiKey: false,
+      oauthClient: { withUser: true, withoutUser: false },
+      application: { withUser: true, withoutUser: false },
+    }),
+    SettingsPermissionGuard(PermissionFlagType.AI_SETTINGS),
+  )
   async createAgentChatChannel(
     @Args('input', { type: () => CreateAgentChatChannelInput })
     input: CreateAgentChatChannelInput,
@@ -174,7 +193,20 @@ export class AgentChatChannelResolver {
   }
 
   @Mutation(() => AgentChatChannelDTO)
-  @UseGuards(SettingsPermissionGuard(PermissionFlagType.AI_SETTINGS))
+  @UseGuards(
+    AuthPrincipalGuard({
+      userSession: {
+        standard: true,
+        impersonated: true,
+        playground: true,
+        workspaceAgnostic: false,
+      },
+      apiKey: false,
+      oauthClient: { withUser: true, withoutUser: false },
+      application: { withUser: true, withoutUser: false },
+    }),
+    SettingsPermissionGuard(PermissionFlagType.AI_SETTINGS),
+  )
   async updateAgentChatChannel(
     @Args('channelId', { type: () => UUIDScalarType }) channelId: string,
     @Args('input', { type: () => UpdateAgentChatChannelInput })
@@ -195,7 +227,20 @@ export class AgentChatChannelResolver {
   }
 
   @Mutation(() => Boolean)
-  @UseGuards(SettingsPermissionGuard(PermissionFlagType.AI_SETTINGS))
+  @UseGuards(
+    AuthPrincipalGuard({
+      userSession: {
+        standard: true,
+        impersonated: true,
+        playground: true,
+        workspaceAgnostic: false,
+      },
+      apiKey: false,
+      oauthClient: { withUser: true, withoutUser: false },
+      application: { withUser: true, withoutUser: false },
+    }),
+    SettingsPermissionGuard(PermissionFlagType.AI_SETTINGS),
+  )
   async deleteAgentChatChannel(
     @Args('channelId', { type: () => UUIDScalarType }) channelId: string,
     @Args('destinationChannelId', {
@@ -221,14 +266,11 @@ export class AgentChatChannelResolver {
     @Args('threadId', { type: () => UUIDScalarType }) threadId: string,
     @Args('channelId', { type: () => UUIDScalarType, nullable: true })
     channelId: string | null,
-    @AuthWorkspaceMemberId() workspaceMemberId: string,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
   ): Promise<boolean> {
     await this.threadService.moveToChannel({
       threadId,
       channelId: channelId ?? null,
-      workspaceMemberId,
-      workspaceId,
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
 
     return true;
@@ -237,14 +279,11 @@ export class AgentChatChannelResolver {
   @Mutation(() => Boolean)
   async markAgentChatThreadAsDoneInChannel(
     @Args('threadId', { type: () => UUIDScalarType }) threadId: string,
-    @AuthWorkspaceMemberId() workspaceMemberId: string,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
   ): Promise<boolean> {
     await this.triageService.applyToChannelCopy({
       threadId,
       change: { action: AgentChatInboxAction.ARCHIVE },
-      workspaceMemberId,
-      workspaceId,
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
 
     return true;
@@ -254,14 +293,11 @@ export class AgentChatChannelResolver {
   async snoozeAgentChatThreadInChannel(
     @Args('threadId', { type: () => UUIDScalarType }) threadId: string,
     @Args('snoozedUntil', { type: () => Date }) snoozedUntil: Date,
-    @AuthWorkspaceMemberId() workspaceMemberId: string,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
   ): Promise<boolean> {
     await this.triageService.applyToChannelCopy({
       threadId,
       change: { action: AgentChatInboxAction.SNOOZE, snoozedUntil },
-      workspaceMemberId,
-      workspaceId,
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
 
     return true;
@@ -270,14 +306,11 @@ export class AgentChatChannelResolver {
   @Mutation(() => Boolean)
   async reopenAgentChatThreadInChannel(
     @Args('threadId', { type: () => UUIDScalarType }) threadId: string,
-    @AuthWorkspaceMemberId() workspaceMemberId: string,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
   ): Promise<boolean> {
     await this.triageService.applyToChannelCopy({
       threadId,
       change: { action: AgentChatInboxAction.MOVE_TO_INBOX },
-      workspaceMemberId,
-      workspaceId,
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
 
     return true;

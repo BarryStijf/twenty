@@ -13,7 +13,7 @@ import { backfillWorkspaceChatThreadOwnerGrants } from 'src/engine/metadata-modu
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import chunk from 'lodash.chunk';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 
 import { PermissionFlagType } from 'twenty-shared/constants';
 import {
@@ -22,7 +22,11 @@ import {
 } from 'twenty-shared/types';
 import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 
+import { isOAuthOnlyApplication } from 'src/engine/core-modules/application/utils/is-oauth-only-application.util';
+import { isApplicationAuthContext } from 'src/engine/core-modules/auth/guards/is-application-auth-context.guard';
+import { isUserAuthContext } from 'src/engine/core-modules/auth/guards/is-user-auth-context.guard';
 import { type UserWorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
+import { type AgentInboxCallerAuthContext } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-inbox-caller-auth-context.type';
 import { buildRecordShareLockKey } from 'src/engine/permissions/record-share/utils/build-record-share-lock-key.util';
 import { RecordShareException } from 'src/engine/permissions/record-share/record-share.exception';
 import { RecordShareStorageService } from 'src/engine/permissions/record-share/services/record-share-storage.service';
@@ -41,6 +45,7 @@ import { replaceAgentChatChannelRuleGrants } from 'src/engine/metadata-modules/a
 import { throwAgentChatThreadNotFound } from 'src/engine/metadata-modules/ai/ai-chat/utils/throw-agent-chat-thread-not-found.util';
 import { AgentMessageRole } from 'src/engine/metadata-modules/ai/ai-history/enums/agent-message-role.enum';
 import { AgentChatThreadWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/agent-chat-thread.workspace-entity';
+import { AgentMessageWorkspaceEntity } from 'src/engine/metadata-modules/ai/ai-history/standard-objects/agent-message.workspace-entity';
 import { InjectAgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/inject-agent-history-repository.decorator';
 import { AgentHistoryRepository } from 'src/engine/metadata-modules/ai/ai-history/repositories/agent-history-repository';
 import { type AgentHistoryStorageContext } from 'src/engine/metadata-modules/ai/ai-history/services/agent-history-workspace-storage.service';
@@ -82,6 +87,8 @@ export class AgentChatSharingService {
     private readonly recordAccessPolicyService: RecordAccessPolicyService,
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
+    @InjectAgentHistoryRepository('agentMessage')
+    private readonly agentMessageRepository: AgentHistoryRepository<AgentMessageWorkspaceEntity>,
   ) {}
 
   // TODO(@FelixMalfait): remove once 2.51 leaves the cross-upgrade window. Until
@@ -155,6 +162,22 @@ export class AgentChatSharingService {
     }).has(threadId);
   }
 
+  doesApplicationParticipateInThread({
+    workspaceId,
+    applicationId,
+    threadId,
+  }: {
+    workspaceId: string;
+    applicationId: string;
+    threadId: string;
+  }): Promise<boolean> {
+    return this.agentMessageRepository.existsBy(workspaceId, {
+      threadId,
+      senderApplicationId: applicationId,
+      senderWorkspaceMemberId: IsNull(),
+    });
+  }
+
   getReadableThread(args: AgentChatThreadAccessArgs) {
     return this.getThreadWithAccess({ ...args, operationType: 'select' });
   }
@@ -165,17 +188,69 @@ export class AgentChatSharingService {
   }: AgentChatThreadAccessArgs & {
     operationType: OperationType;
   }) {
-    const authContext = await this.getAuthContext(args);
-    const thread = await this.threadRepository.findOne(args.workspaceId, {
-      where: { id: args.threadId },
+    return this.findThreadWithContextPermissions({
+      authContext: await this.getAuthContextOrThrow(args),
+      threadId: args.threadId,
+      operationType,
     });
+  }
+
+  async getCallerThreadWithAccess({
+    authContext,
+    threadId,
+    operationType,
+  }: {
+    authContext: AgentInboxCallerAuthContext;
+    threadId: string;
+    operationType: OperationType;
+  }): Promise<AgentChatThreadWorkspaceEntity> {
+    return this.findThreadWithContextPermissions({
+      authContext: await this.getCallerAuthContextOrThrow(authContext),
+      threadId,
+      operationType,
+    });
+  }
+
+  private async findThreadWithContextPermissions({
+    authContext,
+    threadId,
+    operationType,
+  }: {
+    authContext: AgentInboxCallerAuthContext;
+    threadId: string;
+    operationType: OperationType;
+  }): Promise<AgentChatThreadWorkspaceEntity> {
+    const thread = await this.threadRepository.findOne(
+      authContext.workspace.id,
+      {
+        where: { id: threadId },
+      },
+    );
+
     if (!isDefined(thread)) {
       return throwAgentChatThreadNotFound();
     }
+
+    const isApplicationParticipant =
+      isApplicationAuthContext(authContext) &&
+      AGENT_CHAT_REPLY_OPERATION_TYPES.some(
+        (replyOperationType) => replyOperationType === operationType,
+      ) &&
+      (await this.doesApplicationParticipateInThread({
+        workspaceId: authContext.workspace.id,
+        applicationId: authContext.application.id,
+        threadId,
+      }));
+
+    if (isApplicationParticipant) {
+      return thread;
+    }
+
     await this.workspaceOrmManager.executeInWorkspaceContext(
-      () => this.assertOperationAllowed(args.threadId, operationType),
+      () => this.assertOperationAllowed(threadId, operationType),
       authContext,
     );
+
     return thread;
   }
 
@@ -189,7 +264,7 @@ export class AgentChatSharingService {
       return [];
     }
 
-    const authContext = await this.getAuthContext(args);
+    const authContext = await this.getAuthContextOrThrow(args);
 
     // Each id is a query parameter, so a long chat history is checked in
     // batches that stay well under PostgreSQL's parameter limit
@@ -224,7 +299,7 @@ export class AgentChatSharingService {
     memberIds: string[];
   }): Promise<string[]> {
     const chatMemberIds = await this.filterMemberIds(memberIds, (memberId) =>
-      this.getAuthContext({
+      this.getAuthContextOrThrow({
         workspaceId: args.workspaceId,
         workspaceMemberId: memberId,
       }).then(() => true),
@@ -238,7 +313,7 @@ export class AgentChatSharingService {
     const recordTarget = {
       objectMetadataId: objectMetadata.id,
       recordId: args.threadId,
-      authContext: await this.getAuthContext(args),
+      authContext: await this.getAuthContextOrThrow(args),
     };
     const sharing = await this.recordSharingService.getSharing(recordTarget);
 
@@ -294,7 +369,7 @@ export class AgentChatSharingService {
       return [];
     }
 
-    const authContext = await this.getAuthContext({
+    const authContext = await this.getAuthContextOrThrow({
       workspaceId,
       workspaceMemberId,
     });
@@ -374,7 +449,7 @@ export class AgentChatSharingService {
     // checked by the caller, as the member must be able to reach it
     channelId?: string;
   }): Promise<AgentChatThreadWorkspaceEntity> {
-    const authContext = await this.getAuthContext(args);
+    const authContext = await this.getAuthContextOrThrow(args);
     const objectMetadata = await this.getThreadObjectMetadata(args.workspaceId);
     const participantObjectMetadataId =
       await this.getParticipantObjectMetadataId(args.workspaceId);
@@ -476,7 +551,7 @@ export class AgentChatSharingService {
   async claimUnownedThreadForRun(
     args: AgentChatThreadAccessArgs,
   ): Promise<AgentChatThreadWorkspaceEntity | null> {
-    const authContext = await this.getAuthContext(args);
+    const authContext = await this.getAuthContextOrThrow(args);
 
     await this.validateThreadCreationIsPermitted({
       authContext,
@@ -609,7 +684,7 @@ export class AgentChatSharingService {
   async restoreThreadWithAccess(
     args: AgentChatThreadAccessArgs,
   ): Promise<AgentChatThreadWorkspaceEntity> {
-    const authContext = await this.getAuthContext(args);
+    const authContext = await this.getAuthContextOrThrow(args);
     const objectMetadata = await this.getThreadObjectMetadata(args.workspaceId);
     // preloaded before reserving a core connection; sharing changes and domain writes then serialize on the same grant/record locks
     return this.workspaceOrmManager.executeInWorkspaceContext(
@@ -654,8 +729,13 @@ export class AgentChatSharingService {
     );
   }
 
-  async getAuthContext(args: Omit<AgentChatThreadAccessArgs, 'threadId'>) {
-    const authContext = await this.userAuthContextService
+  async getAuthContextOrThrow(
+    args: Omit<AgentChatThreadAccessArgs, 'threadId'> & {
+      applicationId?: string | null;
+      agentId?: string;
+    },
+  ) {
+    const memberAuthContext = await this.userAuthContextService
       .resolveWorkspaceMember(args)
       .catch((error: unknown) => {
         if (error instanceof AuthException) {
@@ -663,18 +743,54 @@ export class AgentChatSharingService {
         }
         throw error;
       });
+    const authContext = { ...memberAuthContext, agentId: args.agentId };
+
+    await this.assertCallerHasAiPermissionOrThrow(authContext);
+
+    return authContext;
+  }
+
+  async getCallerAuthContextOrThrow(
+    authContext: AgentInboxCallerAuthContext,
+  ): Promise<AgentInboxCallerAuthContext> {
+    if (isUserAuthContext(authContext)) {
+      const isOAuthOnlyApplicationCaller =
+        isDefined(authContext.application) &&
+        isOAuthOnlyApplication(authContext.application);
+
+      return this.getAuthContextOrThrow({
+        workspaceId: authContext.workspace.id,
+        workspaceMemberId: authContext.workspaceMemberId,
+        applicationId: isOAuthOnlyApplicationCaller
+          ? undefined
+          : (authContext.application?.id ?? null),
+        agentId: authContext.agentId,
+      });
+    }
+
+    await this.assertCallerHasAiPermissionOrThrow(authContext);
+
+    return authContext;
+  }
+
+  private async assertCallerHasAiPermissionOrThrow(
+    authContext: AgentInboxCallerAuthContext,
+  ): Promise<void> {
     if (
-      !(await this.permissionsService.userHasWorkspaceSettingPermission({
-        workspaceId: args.workspaceId,
-        userWorkspaceId: authContext.userWorkspaceId,
+      await this.permissionsService.userHasWorkspaceSettingPermission({
+        workspaceId: authContext.workspace.id,
+        userWorkspaceId: isUserAuthContext(authContext)
+          ? authContext.userWorkspaceId
+          : undefined,
         setting: PermissionFlagType.AI,
         applicationId: authContext.application?.id,
         agentId: authContext.agentId,
-      }))
+      })
     ) {
-      return throwAgentChatThreadNotFound();
+      return;
     }
-    return authContext;
+
+    throwAgentChatThreadNotFound();
   }
 
   // must run inside the caller's workspace context
