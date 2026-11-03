@@ -180,7 +180,7 @@ export class AgentChatChannelThreadsService {
               count(*) FILTER (WHERE ${STATUS.SNOOZED})::int AS "snoozedCount",
               count(*) FILTER (WHERE ${STATUS.DONE})::int AS "doneCount",
               COALESCE(bool_or(${HAS_WORKSPACE_MEMBER} AND ${STATUS.OPEN} AND ${IS_UNREAD}), false) AS "hasUnreadOpen",
-              COALESCE(bool_or(${HAS_WORKSPACE_MEMBER} AND ${STATUS.OPEN} AND ${IS_ASSIGNED_TO_ME} AND ${IS_UNREAD}), false) AS "hasUnreadAssignedToMe"
+              COALESCE(bool_or(${STATUS.OPEN} AND ${IS_ASSIGNED_TO_ME} AND ${IS_UNREAD}), false) AS "hasUnreadAssignedToMe"
             ${fromClause}
             AND thread."channelId" = ANY(:channelThreadsChannelIds::uuid[])
             GROUP BY thread."channelId"`,

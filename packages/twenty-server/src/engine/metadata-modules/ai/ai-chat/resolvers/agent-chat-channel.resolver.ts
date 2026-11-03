@@ -1,4 +1,3 @@
-import { msg } from '@lingui/core/macro';
 import { UseFilters, UseGuards, UseInterceptors } from '@nestjs/common';
 import {
   Args,
@@ -15,11 +14,7 @@ import { MetadataResolver } from 'src/engine/api/graphql/graphql-config/decorato
 import { UUIDScalarType } from 'src/engine/api/graphql/workspace-schema-builder/graphql-types/scalars';
 import { type FlatApplication } from 'src/engine/core-modules/application/types/flat-application.type';
 import { getScopedCallingApplication } from 'src/engine/core-modules/application/utils/get-scoped-calling-application.util';
-import { ForbiddenError } from 'src/engine/core-modules/graphql/utils/graphql-errors.util';
 import { AuthGraphqlApiExceptionFilter } from 'src/engine/core-modules/auth/filters/auth-graphql-api-exception.filter';
-import { isApplicationAuthContext } from 'src/engine/core-modules/auth/guards/is-application-auth-context.guard';
-import { isUserAuthContext } from 'src/engine/core-modules/auth/guards/is-user-auth-context.guard';
-import { getWorkspaceAuthContext } from 'src/engine/core-modules/auth/storage/workspace-auth-context.storage';
 import { type WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AuthApplication } from 'src/engine/decorators/auth/auth-application.decorator';
 import { AuthUserWorkspaceId } from 'src/engine/decorators/auth/auth-user-workspace-id.decorator';
@@ -40,7 +35,7 @@ import { AgentChatChannelService } from 'src/engine/metadata-modules/ai/ai-chat/
 import { AgentChatChannelThreadsService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-channel-threads.service';
 import { AgentChatThreadTriageService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-thread-triage.service';
 import { AgentChatThreadService } from 'src/engine/metadata-modules/ai/ai-chat/services/agent-chat-thread.service';
-import { type AgentInboxCallerAuthContext } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-inbox-caller-auth-context.type';
+import { getAgentInboxCallerAuthContextOrThrow } from 'src/engine/metadata-modules/ai/ai-chat/utils/get-agent-inbox-caller-auth-context-or-throw.util';
 import { PermissionsService } from 'src/engine/permissions/permissions.service';
 import { IS_CUSTOM_DEPRECATION_REASON } from 'src/engine/metadata-modules/utils/constants/is-custom-deprecation-reason.constant';
 import { AiGraphqlApiExceptionInterceptor } from 'src/engine/metadata-modules/ai/interceptors/ai-graphql-api-exception.interceptor';
@@ -113,14 +108,14 @@ export class AgentChatChannelResolver {
       filter,
       first,
       after,
-      authContext: this.getCallerAuthContextOrThrow(),
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
   }
 
   @Query(() => [AgentChatChannelSummaryDTO])
   async agentChatChannelSummaries(): Promise<AgentChatChannelSummaryDTO[]> {
     return this.channelThreadsService.findSummaries({
-      authContext: this.getCallerAuthContextOrThrow(),
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
   }
 
@@ -142,8 +137,7 @@ export class AgentChatChannelResolver {
       });
 
     return this.channelService.findChannels({
-      workspaceId,
-      authContext: this.getCallerAuthContextOrThrow(),
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
       canManageChannels,
     });
   }
@@ -182,7 +176,6 @@ export class AgentChatChannelResolver {
     @Args('channelId', { type: () => UUIDScalarType }) channelId: string,
     @Args('input', { type: () => UpdateAgentChatChannelInput })
     input: UpdateAgentChatChannelInput,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
   ): Promise<AgentChatChannelDTO> {
     return this.channelService.updateChannel({
       channelId,
@@ -193,8 +186,7 @@ export class AgentChatChannelResolver {
         position: input.position ?? undefined,
         roleIds: input.roleIds ?? undefined,
       },
-      authContext: this.getCallerAuthContextOrThrow(),
-      workspaceId,
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
   }
 
@@ -207,13 +199,11 @@ export class AgentChatChannelResolver {
       nullable: true,
     })
     destinationChannelId: string | null,
-    @AuthWorkspace() { id: workspaceId }: WorkspaceEntity,
   ): Promise<boolean> {
     await this.channelService.deleteChannel({
       channelId,
       destinationChannelId: destinationChannelId ?? null,
-      authContext: this.getCallerAuthContextOrThrow(),
-      workspaceId,
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
 
     return true;
@@ -228,7 +218,7 @@ export class AgentChatChannelResolver {
     await this.threadService.moveToChannel({
       threadId,
       channelId: channelId ?? null,
-      authContext: this.getCallerAuthContextOrThrow(),
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
 
     return true;
@@ -241,7 +231,7 @@ export class AgentChatChannelResolver {
     await this.triageService.applyToChannelCopy({
       threadId,
       change: { action: AgentChatInboxAction.ARCHIVE },
-      authContext: this.getCallerAuthContextOrThrow(),
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
 
     return true;
@@ -255,7 +245,7 @@ export class AgentChatChannelResolver {
     await this.triageService.applyToChannelCopy({
       threadId,
       change: { action: AgentChatInboxAction.SNOOZE, snoozedUntil },
-      authContext: this.getCallerAuthContextOrThrow(),
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
 
     return true;
@@ -268,27 +258,9 @@ export class AgentChatChannelResolver {
     await this.triageService.applyToChannelCopy({
       threadId,
       change: { action: AgentChatInboxAction.MOVE_TO_INBOX },
-      authContext: this.getCallerAuthContextOrThrow(),
+      authContext: getAgentInboxCallerAuthContextOrThrow(),
     });
 
     return true;
-  }
-
-  private getCallerAuthContextOrThrow(): AgentInboxCallerAuthContext {
-    const authContext = getWorkspaceAuthContext();
-
-    if (
-      isUserAuthContext(authContext) ||
-      isApplicationAuthContext(authContext)
-    ) {
-      return authContext;
-    }
-
-    throw new ForbiddenError(
-      'A workspace member or an application must make this request',
-      {
-        userFriendlyMessage: msg`Sign in as a workspace member or use an application token to make this request.`,
-      },
-    );
   }
 }

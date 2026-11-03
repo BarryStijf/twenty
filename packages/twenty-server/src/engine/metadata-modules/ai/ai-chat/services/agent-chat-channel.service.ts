@@ -7,6 +7,7 @@ import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 
 import { PostgresAdvisoryLockService } from 'src/database/typeorm/postgres-advisory-lock.service';
 import { type FlatApplication } from 'src/engine/core-modules/application/types/flat-application.type';
+import { canCallerReachApplication } from 'src/engine/core-modules/application/utils/can-caller-reach-application.util';
 import { getScopedCallingApplication } from 'src/engine/core-modules/application/utils/get-scoped-calling-application.util';
 import { AgentChatChannelEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel.entity';
 import { AgentChatChannelMetadataService } from 'src/engine/metadata-modules/agent-chat-channel/services/agent-chat-channel-metadata.service';
@@ -59,16 +60,14 @@ export class AgentChatChannelService {
   ) {}
 
   async findChannels({
-    workspaceId,
     authContext,
     canManageChannels,
   }: {
-    workspaceId: string;
     authContext: AgentInboxCallerAuthContext;
     canManageChannels: boolean;
   }): Promise<(FlatAgentChatChannelWithRoleIds & { isAccessible: boolean })[]> {
     const [channels, role] = await Promise.all([
-      this.channelMetadataService.findChannels(workspaceId),
+      this.channelMetadataService.findChannels(authContext.workspace.id),
       this.channelAccessService.findCallerRole(authContext),
     ]);
 
@@ -113,16 +112,16 @@ export class AgentChatChannelService {
   }
 
   async updateChannel({
-    workspaceId,
     authContext,
     channelId,
     changes: { roleIds, ...changes },
   }: {
-    workspaceId: string;
     authContext: AgentInboxCallerAuthContext;
     channelId: string;
     changes: ChannelChanges;
   }): Promise<FlatAgentChatChannelWithRoleIds> {
+    const workspaceId = authContext.workspace.id;
+
     await this.findChannelCallerCanManageOrThrow({ authContext, channelId });
 
     const channel = await this.channelMetadataService.updateChannel({
@@ -152,16 +151,15 @@ export class AgentChatChannelService {
   // A channel's chats would read through nothing once it is gone, so they
   // move to another channel first
   async deleteChannel({
-    workspaceId,
     authContext,
     channelId,
     destinationChannelId,
   }: {
-    workspaceId: string;
     authContext: AgentInboxCallerAuthContext;
     channelId: string;
     destinationChannelId: string | null;
   }): Promise<void> {
+    const workspaceId = authContext.workspace.id;
     const channel = await this.findChannelCallerCanManageOrThrow({
       authContext,
       channelId,
@@ -247,14 +245,13 @@ export class AgentChatChannelService {
       workspaceId: authContext.workspace.id,
       channelId,
     });
-    const callingApplication = getScopedCallingApplication(
-      authContext.application,
-    );
-    const isChannelNotOwnedByApplicationCaller =
-      isDefined(callingApplication) &&
-      channel.applicationId !== callingApplication.id;
+    const canCallerManageChannel = canCallerReachApplication({
+      callingApplication: authContext.application,
+      applicationId: channel.applicationId,
+      operation: 'manage',
+    });
 
-    if (isChannelNotOwnedByApplicationCaller) {
+    if (!canCallerManageChannel) {
       throwAgentChatChannelNotFound();
     }
 

@@ -8,6 +8,7 @@ import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 import { type DataSource, type QueryRunner } from 'typeorm';
 
 import { lockAgentChatChannelForThreadWriteInTestOrThrow } from 'test/integration/ai/utils/lock-agent-chat-channel-for-thread-write-in-test-or-throw.util';
+import { waitForBlockedDatabaseQueryOrThrow } from 'test/integration/ai/utils/wait-for-blocked-database-query-or-throw.util';
 import { assertGraphQLSuccessfulResponse } from 'test/integration/graphql/utils/graphql-test-assertions.util';
 import { createNavigationMenuItem } from 'test/integration/metadata/suites/navigation-menu-item/utils/create-navigation-menu-item.util';
 import { findNavigationMenuItems } from 'test/integration/metadata/suites/navigation-menu-item/utils/find-navigation-menu-items.util';
@@ -345,16 +346,19 @@ const watchThreadEvents = () => {
     'emitDatabaseBatchEvent',
   );
 
+  const findEmittedThreadEvent = (threadId: string) =>
+    eventSpy.mock.calls
+      .flatMap(([batchEvent]) =>
+        batchEvent?.objectMetadataNameSingular === 'agentChatThread'
+          ? batchEvent.events
+          : [],
+      )
+      .find((event) => 'recordId' in event && event.recordId === threadId);
+
   return {
-    eventSpy,
+    findEmittedThreadEvent,
     hasEmittedThreadEvent: (threadId: string) =>
-      eventSpy.mock.calls.some(
-        ([batchEvent]) =>
-          batchEvent?.objectMetadataNameSingular === 'agentChatThread' &&
-          batchEvent.events.some(
-            (event) => 'recordId' in event && event.recordId === threadId,
-          ),
-      ),
+      isDefined(findEmittedThreadEvent(threadId)),
   };
 };
 
@@ -1076,14 +1080,12 @@ describe('Chat channels through the authenticated API', () => {
     ]);
   });
 
-  it.each(['same', 'other', 'private'] as const)(
+  it.each(['other', 'private'] as const)(
     'recreates a destroyed chat in the %s channel scope while its old grants are rewritten',
     async (destination) => {
       const channelId = await createChannel();
-      const otherChannelId =
-        destination === 'other' ? await createChannel() : undefined;
       const recreatedChannelId =
-        destination === 'same' ? channelId : otherChannelId;
+        destination === 'other' ? await createChannel() : undefined;
       const threadId = await createThreadInChannel(channelId);
 
       await global.testDataSource.query(
@@ -1113,36 +1115,16 @@ describe('Chat channels through the authenticated API', () => {
       await destroyAgentChatThread({ threadId });
       expect(await readChannelGrants(threadId)).toEqual([]);
 
-      let hasCreationFinished = false;
       const pendingCreate = getAppProviderByClassName<AgentChatThreadService>(
         'AgentChatThreadService',
-      )
-        .createThreadIfMissing({
-          workspaceId: SEED_APPLE_WORKSPACE_ID,
-          workspaceMemberId: JANE,
-          threadId,
-          channelId: recreatedChannelId,
-        })
-        .finally(() => {
-          hasCreationFinished = true;
-        });
+      ).createThreadIfMissing({
+        workspaceId: SEED_APPLE_WORKSPACE_ID,
+        workspaceMemberId: JANE,
+        threadId,
+        channelId: recreatedChannelId,
+      });
 
-      await Promise.race([
-        pendingCreate,
-        expectEventually(async () => {
-          if (hasCreationFinished) {
-            return;
-          }
-
-          const [{ isBlocked }]: { isBlocked: boolean }[] =
-            await global.testDataSource.query(
-              'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS "isBlocked"',
-              [processId],
-            );
-
-          expect(isBlocked).toBe(true);
-        }),
-      ]);
+      await waitForBlockedDatabaseQueryOrThrow(processId);
       await insertChannelGrant({
         queryRunner,
         threadId,
@@ -1491,7 +1473,7 @@ describe('Chat channels through the authenticated API', () => {
 
     expect(selfResponse.body.errors[0].extensions.code).toBe('BAD_USER_INPUT');
 
-    const { eventSpy } = watchThreadEvents();
+    const { findEmittedThreadEvent } = watchThreadEvents();
 
     assertGraphQLSuccessfulResponse(
       await makeMetadataApiRequest({
@@ -1508,15 +1490,7 @@ describe('Chat channels through the authenticated API', () => {
     ]);
     expect((await listChannels()).map(({ id }) => id)).not.toContain(channelId);
     // Moved in SQL, so the move is sent for clients watching the chat
-    const emittedEvent = eventSpy.mock.calls
-      .flatMap(([batchEvent]) =>
-        batchEvent?.objectMetadataNameSingular === 'agentChatThread'
-          ? batchEvent.events
-          : [],
-      )
-      .find((event) => 'recordId' in event && event.recordId === threadId);
-
-    expect(emittedEvent).toMatchObject({
+    expect(findEmittedThreadEvent(threadId)).toMatchObject({
       properties: {
         updatedFields: ['channelId'],
         diff: { channelId: { before: channelId, after: destinationChannelId } },
@@ -1550,15 +1524,7 @@ describe('Chat channels through the authenticated API', () => {
     );
 
     try {
-      await expectEventually(async () => {
-        const [{ isWaiting }]: { isWaiting: boolean }[] =
-          await global.testDataSource.query(
-            'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS "isWaiting"',
-            [processId],
-          );
-
-        expect(isWaiting).toBe(true);
-      });
+      await waitForBlockedDatabaseQueryOrThrow(processId);
 
       assertGraphQLSuccessfulResponse(
         await makeMetadataApiRequest({

@@ -8,6 +8,7 @@ import { isDefined } from 'twenty-shared/utils';
 
 import { waitForBlockedDatabaseQueryOrThrow } from 'test/integration/ai/utils/wait-for-blocked-database-query-or-throw.util';
 import { assertGraphQLSuccessfulResponse } from 'test/integration/graphql/utils/graphql-test-assertions.util';
+import { findWorkspaceCustomApplicationId } from 'test/integration/metadata/suites/application-default-role/utils/find-application-default-role.util';
 import { cleanupApplicationAndAppRegistration } from 'test/integration/metadata/suites/application/utils/cleanup-application-and-app-registration.util';
 import {
   type ApplicationWithResources,
@@ -21,7 +22,6 @@ import { getAppProviderByClassName } from 'test/integration/utils/get-app-provid
 import { getCoreRepository } from 'test/integration/utils/get-core-repository.util';
 
 import { ApplicationEntity } from 'src/engine/core-modules/application/application.entity';
-import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { AgentChatChannelRoleEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel-role.entity';
 import { AgentChatChannelEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel.entity';
 import { AiExceptionCode } from 'src/engine/metadata-modules/ai/ai.exception';
@@ -148,20 +148,6 @@ const findGeneralChannelId = async (): Promise<string> => {
   return id;
 };
 
-const findWorkspaceCustomApplicationIdOrThrow = async (): Promise<string> => {
-  const { workspaceCustomApplicationId } =
-    await getCoreRepository<WorkspaceEntity>(WorkspaceEntity).findOneOrFail({
-      select: { workspaceCustomApplicationId: true },
-      where: { id: SEED_APPLE_WORKSPACE_ID },
-    });
-
-  if (!isDefined(workspaceCustomApplicationId)) {
-    throw new Error('Workspace custom application not found');
-  }
-
-  return workspaceCustomApplicationId;
-};
-
 const readChannelApplicationId = async (
   channelId: string,
 ): Promise<string | undefined> => {
@@ -250,9 +236,33 @@ const listChannels = async (token: string): Promise<ListedChannel[]> => {
 
 const buildChannelName = () => `Application channel ${randomUUID()}`;
 
+const createdThreadIds: string[] = [];
+
+const createThreadInChannel = async (
+  channelId: string | null,
+): Promise<string> => {
+  const response = await makeMetadataApiRequest({
+    query: CREATE_THREAD,
+    variables: { channelId },
+  });
+
+  assertGraphQLSuccessfulResponse(response);
+
+  const threadId = response.body.data.createChatThread.id;
+
+  createdThreadIds.push(threadId);
+
+  return threadId;
+};
+
+const destroyCreatedThreads = async () => {
+  for (const threadId of createdThreadIds.splice(0)) {
+    await destroyAgentChatThread({ threadId });
+  }
+};
+
 describe('Inbox channels managed by an application', () => {
-  const createdChannelIds: string[] = [];
-  const createdThreadIds: string[] = [];
+  const createdChannelIds = new Set<string>();
   let channelManager: ApplicationUnderTest;
   let otherChannelManager: ApplicationUnderTest;
   let channelReader: ApplicationUnderTest;
@@ -272,7 +282,7 @@ describe('Inbox channels managed by an application', () => {
     const createdChannelId = response.body.data?.createAgentChatChannel?.id;
 
     if (isDefined(createdChannelId)) {
-      createdChannelIds.push(createdChannelId);
+      createdChannelIds.add(createdChannelId);
     }
 
     return response;
@@ -323,21 +333,6 @@ describe('Inbox channels managed by an application', () => {
       token,
     );
 
-  const createThreadInChannel = async (channelId: string): Promise<string> => {
-    const response = await makeMetadataApiRequest({
-      query: CREATE_THREAD,
-      variables: { channelId },
-    });
-
-    assertGraphQLSuccessfulResponse(response);
-
-    const threadId = response.body.data.createChatThread.id;
-
-    createdThreadIds.push(threadId);
-
-    return threadId;
-  };
-
   beforeAll(async () => {
     channelManager = await setupApplicationUnderTestOrThrow({
       name: 'Channel Manager Application',
@@ -355,11 +350,9 @@ describe('Inbox channels managed by an application', () => {
   }, 180_000);
 
   afterAll(async () => {
-    for (const threadId of createdThreadIds.splice(0)) {
-      await destroyAgentChatThread({ threadId });
-    }
+    await destroyCreatedThreads();
 
-    for (const channelId of createdChannelIds.splice(0)) {
+    for (const channelId of createdChannelIds) {
       await deleteChannel({ channelId, token: APPLE_JANE_ADMIN_ACCESS_TOKEN });
     }
 
@@ -534,7 +527,7 @@ describe('Inbox channels managed by an application', () => {
     expect(await readChannelRoleApplicationIds(channelId)).toEqual([
       {
         roleId: channelReader.roleId,
-        applicationId: await findWorkspaceCustomApplicationIdOrThrow(),
+        applicationId: await findWorkspaceCustomApplicationId(),
       },
     ]);
 
@@ -742,7 +735,6 @@ describe('Inbox channels managed by an application', () => {
 });
 
 describe('Uninstalling an application that created inbox channels', () => {
-  const createdThreadIds: string[] = [];
   let uninstalledApplication: ApplicationUnderTest;
 
   beforeAll(async () => {
@@ -753,9 +745,7 @@ describe('Uninstalling an application that created inbox channels', () => {
   }, 180_000);
 
   afterAll(async () => {
-    for (const threadId of createdThreadIds.splice(0)) {
-      await destroyAgentChatThread({ threadId });
-    }
+    await destroyCreatedThreads();
 
     if (!isDefined(uninstalledApplication)) {
       return;
@@ -766,23 +756,6 @@ describe('Uninstalling an application that created inbox channels', () => {
         uninstalledApplication.application.universalIdentifier,
     });
   }, 120_000);
-
-  const createThreadInChannel = async (
-    channelId: string | null,
-  ): Promise<string> => {
-    const response = await makeMetadataApiRequest({
-      query: CREATE_THREAD,
-      variables: { channelId },
-    });
-
-    assertGraphQLSuccessfulResponse(response);
-
-    const threadId = response.body.data.createChatThread.id;
-
-    createdThreadIds.push(threadId);
-
-    return threadId;
-  };
 
   const fileThreadIntoChannelWhileUninstalling = async ({
     threadId,

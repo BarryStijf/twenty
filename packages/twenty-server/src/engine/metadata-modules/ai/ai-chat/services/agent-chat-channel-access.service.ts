@@ -43,19 +43,11 @@ export class AgentChatChannelAccessService {
     channelId,
     ...memberArgs
   }: AgentChatChannelAccessArgs): Promise<FlatAgentChatChannelWithRoleIds> {
-    const [channel, role] = await Promise.all([
-      this.channelMetadataService.findChannelOrThrow({
-        workspaceId: memberArgs.workspaceId,
-        channelId,
-      }),
-      this.findMemberRole(memberArgs),
-    ]);
-
-    if (!isAgentChatChannelOpenToRole({ channel, role })) {
-      throwAgentChatChannelNotFound();
-    }
-
-    return channel;
+    return this.findChannelOpenToRoleOrThrow({
+      workspaceId: memberArgs.workspaceId,
+      channelId,
+      findRole: () => this.findMemberRole(memberArgs),
+    });
   }
 
   async assertCallerChannelAccess({
@@ -65,19 +57,11 @@ export class AgentChatChannelAccessService {
     authContext: AgentInboxCallerAuthContext;
     channelId: string;
   }): Promise<FlatAgentChatChannelWithRoleIds> {
-    const [channel, role] = await Promise.all([
-      this.channelMetadataService.findChannelOrThrow({
-        workspaceId: authContext.workspace.id,
-        channelId,
-      }),
-      this.findCallerRole(authContext),
-    ]);
-
-    if (!isAgentChatChannelOpenToRole({ channel, role })) {
-      throwAgentChatChannelNotFound();
-    }
-
-    return channel;
+    return this.findChannelOpenToRoleOrThrow({
+      workspaceId: authContext.workspace.id,
+      channelId,
+      findRole: () => this.findCallerRole(authContext),
+    });
   }
 
   async findCallerRole(
@@ -107,6 +91,30 @@ export class AgentChatChannelAccessService {
       flatEntityId: defaultRoleId,
       flatEntityMaps: flatRoleMaps,
     });
+  }
+
+  private async findChannelOpenToRoleOrThrow({
+    workspaceId,
+    channelId,
+    findRole,
+  }: {
+    workspaceId: string;
+    channelId: string;
+    findRole: () => Promise<FlatRole | undefined>;
+  }): Promise<FlatAgentChatChannelWithRoleIds> {
+    const [channel, role] = await Promise.all([
+      this.channelMetadataService.findChannelOrThrow({
+        workspaceId,
+        channelId,
+      }),
+      findRole(),
+    ]);
+
+    if (!isAgentChatChannelOpenToRole({ channel, role })) {
+      throwAgentChatChannelNotFound();
+    }
+
+    return channel;
   }
 
   private async findMemberRole({

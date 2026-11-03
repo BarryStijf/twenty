@@ -143,12 +143,9 @@ export class AgentChatChannelMetadataService {
       flatAgentChatChannelMaps: channelMaps.flatAgentChatChannelMaps,
       channelId,
     });
-    const isChannelOwnedByCallingApplication =
-      isDefined(callingApplication) &&
-      channel.applicationId === callingApplication.id;
-    const ownerFlatApplication = isChannelOwnedByCallingApplication
-      ? callingApplication
-      : await this.findWorkspaceCustomFlatApplication(workspaceId);
+    const ownerFlatApplication =
+      callingApplication ??
+      (await this.findWorkspaceCustomFlatApplication(workspaceId));
     const now = new Date().toISOString();
 
     const definedChanges = removeUndefinedFields({

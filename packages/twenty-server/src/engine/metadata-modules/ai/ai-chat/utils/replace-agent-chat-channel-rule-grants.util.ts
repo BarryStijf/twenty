@@ -1,4 +1,9 @@
 import { STANDARD_OBJECTS } from 'twenty-shared/metadata';
+import {
+  RecordShareAccessLevel,
+  RecordSharePrincipalType,
+  RecordShareRowCause,
+} from 'twenty-shared/types';
 import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 import { type EntityManager } from 'typeorm';
 
@@ -6,18 +11,17 @@ import { AgentChatChannelRoleEntity } from 'src/engine/metadata-modules/agent-ch
 import { AgentChatChannelEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel.entity';
 import { ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
+import { type RecordShareInput } from 'src/engine/permissions/record-share/types/record-share-input.type';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
 
 type AgentChatChannelGrantScope =
   | { threadIds: string[] }
   | { channelId: string };
 
-type ChannelRuleGrant = {
-  objectMetadataId: string;
-  recordId: string;
-  principalId: string;
-  sourceId: string;
-};
+type ChannelRuleGrant = Pick<
+  RecordShareInput,
+  'objectMetadataId' | 'recordId' | 'principalId' | 'sourceId'
+>;
 
 const CHANNEL_RULE_GRANT_INSERT_BATCH_SIZE = 1000;
 
@@ -97,7 +101,9 @@ export const replaceAgentChatChannelRuleGrants = async ({
       'thread_object',
       'thread_object."workspaceId" = :workspaceId AND thread_object."universalIdentifier" = :threadObjectUniversalIdentifier AND record_share."objectMetadataId" = thread_object.id',
     )
-    .where('record_share."rowCause" = :rowCause', { rowCause: 'RULE' })
+    .where('record_share."rowCause" = :rowCause', {
+      rowCause: RecordShareRowCause.RULE,
+    })
     .andWhere(
       isThreadScope
         ? 'record_share."recordId" = ANY(:threadIds::uuid[])'
@@ -159,14 +165,18 @@ export const replaceAgentChatChannelRuleGrants = async ({
             recordId,
             principalId,
             sourceId,
-            principalType: 'ROLE',
-            accessLevel: 'READ_WRITE',
-            rowCause: 'RULE',
+            principalType: RecordSharePrincipalType.ROLE,
+            accessLevel: RecordShareAccessLevel.READ_WRITE,
+            rowCause: RecordShareRowCause.RULE,
           }),
         ),
       )
       .orIgnore()
       .execute();
+
+    if (channelRuleGrantBatch.length < CHANNEL_RULE_GRANT_INSERT_BATCH_SIZE) {
+      return;
+    }
 
     lastChannelRuleGrant =
       channelRuleGrantBatch[channelRuleGrantBatch.length - 1];
