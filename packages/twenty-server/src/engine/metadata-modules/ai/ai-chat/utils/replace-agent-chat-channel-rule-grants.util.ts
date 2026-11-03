@@ -5,7 +5,11 @@ import {
   RecordShareRowCause,
 } from 'twenty-shared/types';
 import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
-import { type EntityManager } from 'typeorm';
+import {
+  type EntityManager,
+  type ObjectLiteral,
+  type SelectQueryBuilder,
+} from 'typeorm';
 
 import { AgentChatChannelRoleEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel-role.entity';
 import { AgentChatChannelEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel.entity';
@@ -20,97 +24,85 @@ type AgentChatChannelGrantScope =
 
 type ChannelRuleGrant = Pick<
   RecordShareInput,
-  'objectMetadataId' | 'recordId' | 'principalId' | 'sourceId'
+  'recordId' | 'principalId' | 'sourceId'
 >;
+
+type QueryBuilderManager = Pick<EntityManager, 'createQueryBuilder'>;
+
+type ChannelRuleGrantWrite = {
+  manager: QueryBuilderManager;
+  schema: string;
+  threadObjectMetadataId: string;
+  channelRuleGrantsQuery: SelectQueryBuilder<ObjectLiteral>;
+};
 
 const CHANNEL_RULE_GRANT_INSERT_BATCH_SIZE = 1000;
 
-export const replaceAgentChatChannelRuleGrants = async ({
+const ROLE_CAN_ACCESS_THREAD_CHANNEL =
+  '(role."canAccessAllAgentChatChannels" = true OR channel_role.id IS NOT NULL)';
+
+const buildScopeConditions = (scope: AgentChatChannelGrantScope) =>
+  'threadIds' in scope
+    ? {
+        thread: 'thread.id = ANY(:threadIds::uuid[])',
+        recordShare: 'record_share."recordId" = ANY(:threadIds::uuid[])',
+        parameters: { threadIds: scope.threadIds },
+      }
+    : {
+        thread: 'thread."channelId" = :channelId',
+        recordShare: 'record_share."sourceId" = :channelId',
+        parameters: { channelId: scope.channelId },
+      };
+
+const findThreadObjectMetadataId = async ({
   manager,
   workspaceId,
-  scope,
 }: {
-  manager: Pick<EntityManager, 'createQueryBuilder'>;
+  manager: QueryBuilderManager;
   workspaceId: string;
-  scope: AgentChatChannelGrantScope;
-}): Promise<void> => {
-  const schema = getWorkspaceSchemaName(workspaceId);
-  const isThreadScope = 'threadIds' in scope;
-
-  if (isThreadScope && !isNonEmptyArray(scope.threadIds)) {
-    return;
-  }
-
-  const scopeParameters = isThreadScope
-    ? { threadIds: scope.threadIds }
-    : { channelId: scope.channelId };
-  const channelRuleGrantsQuery = manager
+}): Promise<string | undefined> => {
+  const threadObjectMetadata = await manager
     .createQueryBuilder()
-    .select('thread_object.id', 'objectMetadataId')
-    .addSelect('thread.id', 'recordId')
-    .addSelect('workspace_role.id', 'principalId')
-    .addSelect('thread."channelId"', 'sourceId')
-    .from(`${schema}.agentChatThread`, 'thread')
-    .innerJoin(
-      AgentChatChannelEntity,
-      'channel',
-      'channel.id = thread."channelId" AND channel."workspaceId" = :workspaceId',
-    )
-    .innerJoin(
-      ObjectMetadataEntity,
-      'thread_object',
-      'thread_object."workspaceId" = :workspaceId AND thread_object."universalIdentifier" = :threadObjectUniversalIdentifier',
-    )
-    .innerJoin(
-      RoleEntity,
-      'workspace_role',
-      'workspace_role."workspaceId" = :workspaceId',
-    )
-    .leftJoin(
-      AgentChatChannelRoleEntity,
-      'channel_role',
-      'channel_role."workspaceId" = :workspaceId AND channel_role."channelId" = thread."channelId" AND channel_role."roleId" = workspace_role.id',
-    )
-    .where(
-      isThreadScope
-        ? 'thread.id = ANY(:threadIds::uuid[])'
-        : 'thread."channelId" = :channelId',
-      scopeParameters,
-    )
-    .andWhere(
-      '(workspace_role."canAccessAllAgentChatChannels" = true OR channel_role.id IS NOT NULL)',
-    )
-    .setParameters({
-      workspaceId,
-      threadObjectUniversalIdentifier:
-        STANDARD_OBJECTS.agentChatThread.universalIdentifier,
-    });
-  const matchingGrantQuery = channelRuleGrantsQuery
+    .select('object_metadata.id', 'id')
+    .from(ObjectMetadataEntity, 'object_metadata')
+    .where('object_metadata."workspaceId" = :workspaceId', { workspaceId })
+    .andWhere('object_metadata."universalIdentifier" = :universalIdentifier', {
+      universalIdentifier: STANDARD_OBJECTS.agentChatThread.universalIdentifier,
+    })
+    .getRawOne<{ id: string }>();
+
+  return threadObjectMetadata?.id;
+};
+
+const deleteObsoleteChannelRuleGrants = async ({
+  manager,
+  schema,
+  threadObjectMetadataId,
+  recordShareScopeCondition,
+  channelRuleGrantsQuery,
+}: ChannelRuleGrantWrite & {
+  recordShareScopeCondition: string;
+}): Promise<void> => {
+  const matchingChannelRuleGrantQuery = channelRuleGrantsQuery
     .clone()
     .select('1')
     .andWhere('thread.id = record_share."recordId"')
     .andWhere('thread."channelId" = record_share."sourceId"')
-    .andWhere('workspace_role.id = record_share."principalId"')
+    .andWhere('role.id = record_share."principalId"')
     .andWhere('record_share."deletedAt" IS NULL');
   const obsoleteGrantIdsQuery = manager
     .createQueryBuilder()
     .select('record_share.id')
     .from(`${schema}.recordShare`, 'record_share')
-    .innerJoin(
-      ObjectMetadataEntity,
-      'thread_object',
-      'thread_object."workspaceId" = :workspaceId AND thread_object."universalIdentifier" = :threadObjectUniversalIdentifier AND record_share."objectMetadataId" = thread_object.id',
-    )
-    .where('record_share."rowCause" = :rowCause', {
+    .where('record_share."objectMetadataId" = :threadObjectMetadataId', {
+      threadObjectMetadataId,
+    })
+    .andWhere('record_share."rowCause" = :rowCause', {
       rowCause: RecordShareRowCause.RULE,
     })
-    .andWhere(
-      isThreadScope
-        ? 'record_share."recordId" = ANY(:threadIds::uuid[])'
-        : 'record_share."sourceId" = :channelId',
-    )
-    .andWhere(`NOT EXISTS (${matchingGrantQuery.getQuery()})`)
-    .setParameters(matchingGrantQuery.getParameters());
+    .andWhere(recordShareScopeCondition)
+    .andWhere(`NOT EXISTS (${matchingChannelRuleGrantQuery.getQuery()})`)
+    .setParameters(matchingChannelRuleGrantQuery.getParameters());
 
   await manager
     .createQueryBuilder()
@@ -119,28 +111,35 @@ export const replaceAgentChatChannelRuleGrants = async ({
     .where(`id IN (${obsoleteGrantIdsQuery.getQuery()})`)
     .setParameters(obsoleteGrantIdsQuery.getParameters())
     .execute();
+};
 
-  let lastChannelRuleGrant: ChannelRuleGrant | undefined;
+const insertChannelRuleGrants = async ({
+  manager,
+  schema,
+  threadObjectMetadataId,
+  channelRuleGrantsQuery,
+}: ChannelRuleGrantWrite): Promise<void> => {
+  let lastInsertedGrant: ChannelRuleGrant | undefined;
 
   while (true) {
-    const channelRuleGrantBatchQuery = channelRuleGrantsQuery
+    const batchQuery = channelRuleGrantsQuery
       .clone()
       .orderBy('thread.id')
-      .addOrderBy('workspace_role.id')
+      .addOrderBy('role.id')
       .limit(CHANNEL_RULE_GRANT_INSERT_BATCH_SIZE);
 
-    if (isDefined(lastChannelRuleGrant)) {
-      channelRuleGrantBatchQuery.andWhere(
-        '(thread.id > :lastThreadId OR (thread.id = :lastThreadId AND workspace_role.id > :lastRoleId))',
+    if (isDefined(lastInsertedGrant)) {
+      batchQuery.andWhere(
+        '(thread.id, role.id) > (:lastThreadId::uuid, :lastRoleId::uuid)',
         {
-          lastThreadId: lastChannelRuleGrant.recordId,
-          lastRoleId: lastChannelRuleGrant.principalId,
+          lastThreadId: lastInsertedGrant.recordId,
+          lastRoleId: lastInsertedGrant.principalId,
         },
       );
     }
 
     const channelRuleGrantBatch =
-      await channelRuleGrantBatchQuery.getRawMany<ChannelRuleGrant>();
+      await batchQuery.getRawMany<ChannelRuleGrant>();
 
     if (!isNonEmptyArray(channelRuleGrantBatch)) {
       return;
@@ -159,17 +158,15 @@ export const replaceAgentChatChannelRuleGrants = async ({
         'rowCause',
       ])
       .values(
-        channelRuleGrantBatch.map(
-          ({ objectMetadataId, recordId, principalId, sourceId }) => ({
-            objectMetadataId,
-            recordId,
-            principalId,
-            sourceId,
-            principalType: RecordSharePrincipalType.ROLE,
-            accessLevel: RecordShareAccessLevel.READ_WRITE,
-            rowCause: RecordShareRowCause.RULE,
-          }),
-        ),
+        channelRuleGrantBatch.map(({ recordId, principalId, sourceId }) => ({
+          objectMetadataId: threadObjectMetadataId,
+          recordId,
+          principalId,
+          sourceId,
+          principalType: RecordSharePrincipalType.ROLE,
+          accessLevel: RecordShareAccessLevel.READ_WRITE,
+          rowCause: RecordShareRowCause.RULE,
+        })),
       )
       .orIgnore()
       .execute();
@@ -178,7 +175,67 @@ export const replaceAgentChatChannelRuleGrants = async ({
       return;
     }
 
-    lastChannelRuleGrant =
-      channelRuleGrantBatch[channelRuleGrantBatch.length - 1];
+    lastInsertedGrant = channelRuleGrantBatch[channelRuleGrantBatch.length - 1];
   }
+};
+
+export const replaceAgentChatChannelRuleGrants = async ({
+  manager,
+  workspaceId,
+  scope,
+}: {
+  manager: QueryBuilderManager;
+  workspaceId: string;
+  scope: AgentChatChannelGrantScope;
+}): Promise<void> => {
+  if ('threadIds' in scope && !isNonEmptyArray(scope.threadIds)) {
+    return;
+  }
+
+  const threadObjectMetadataId = await findThreadObjectMetadataId({
+    manager,
+    workspaceId,
+  });
+
+  if (!isDefined(threadObjectMetadataId)) {
+    return;
+  }
+
+  const schema = getWorkspaceSchemaName(workspaceId);
+  const scopeConditions = buildScopeConditions(scope);
+  const channelRuleGrantsQuery = manager
+    .createQueryBuilder()
+    .select('thread.id', 'recordId')
+    .addSelect('role.id', 'principalId')
+    .addSelect('thread."channelId"', 'sourceId')
+    .from(`${schema}.agentChatThread`, 'thread')
+    .innerJoin(
+      AgentChatChannelEntity,
+      'channel',
+      'channel.id = thread."channelId" AND channel."workspaceId" = :workspaceId',
+    )
+    .innerJoin(RoleEntity, 'role', 'role."workspaceId" = :workspaceId')
+    .leftJoin(
+      AgentChatChannelRoleEntity,
+      'channel_role',
+      'channel_role."workspaceId" = :workspaceId AND channel_role."channelId" = thread."channelId" AND channel_role."roleId" = role.id',
+    )
+    .where(scopeConditions.thread, scopeConditions.parameters)
+    .andWhere(ROLE_CAN_ACCESS_THREAD_CHANNEL)
+    .setParameter('workspaceId', workspaceId);
+
+  await deleteObsoleteChannelRuleGrants({
+    manager,
+    schema,
+    threadObjectMetadataId,
+    recordShareScopeCondition: scopeConditions.recordShare,
+    channelRuleGrantsQuery,
+  });
+
+  await insertChannelRuleGrants({
+    manager,
+    schema,
+    threadObjectMetadataId,
+    channelRuleGrantsQuery,
+  });
 };
