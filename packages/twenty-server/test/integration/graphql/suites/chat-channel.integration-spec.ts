@@ -1076,15 +1076,16 @@ describe('Chat channels through the authenticated API', () => {
     ]);
   });
 
-  it("creates a chat under a destroyed chat's id while its channel is rewritten", async () => {
-    const channelId = await createChannel();
-    const threadId = await createThreadInChannel(channelId);
+  it("clears a destroyed chat's old channel grants before reusing its id elsewhere", async () => {
+    const previousChannelId = await createChannel();
+    const destinationChannelId = await createChannel();
+    const threadId = await createThreadInChannel(previousChannelId);
 
     createdThreadIds.splice(createdThreadIds.indexOf(threadId), 1);
     await destroyAgentChatThread({ threadId });
 
     const queryRunner = await holdChannelGrantLock({
-      channelId,
+      channelId: previousChannelId,
       mode: 'exclusive',
     });
 
@@ -1094,21 +1095,23 @@ describe('Chat channels through the authenticated API', () => {
       workspaceId: SEED_APPLE_WORKSPACE_ID,
       workspaceMemberId: JANE,
       threadId,
-      channelId,
+      channelId: destinationChannelId,
     });
 
-    await waitForBlockedChannelGrantLock(channelId);
+    await waitForBlockedChannelGrantLock(previousChannelId);
     await queryRunner.query(
       `DELETE FROM ${SCHEMA}."recordShare" WHERE "rowCause" = 'RULE' AND "sourceId" = $1`,
-      [channelId],
+      [previousChannelId],
     );
     await queryRunner.commitTransaction();
     await pendingCreate;
     createdThreadIds.push(threadId);
 
-    expect((await readChannelState(threadId)).channelId).toBe(channelId);
+    expect((await readChannelState(threadId)).channelId).toBe(
+      destinationChannelId,
+    );
     expect(await readChannelGrants(threadId)).toEqual([
-      { principalType: 'ROLE', sourceId: channelId },
+      { principalType: 'ROLE', sourceId: destinationChannelId },
     ]);
   });
 

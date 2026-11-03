@@ -40,6 +40,7 @@ import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user
 import { type AgentChatThreadAccessArgs } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-chat-thread-access-args.type';
 import { acquireAgentChatChannelGrantLocksForThreadWriteOrThrow } from 'src/engine/metadata-modules/ai/ai-chat/utils/acquire-agent-chat-channel-grant-locks-for-thread-write-or-throw.util';
 import { findAgentChatFlatObjectMetadata } from 'src/engine/metadata-modules/ai/ai-chat/utils/find-agent-chat-flat-object-metadata.util';
+import { findAgentChatChannelGrantSourceIds } from 'src/engine/metadata-modules/ai/ai-chat/utils/find-agent-chat-channel-grant-source-ids.util';
 import { lockAgentChatChannelForThreadWriteOrThrow } from 'src/engine/metadata-modules/ai/ai-chat/utils/lock-agent-chat-channel-for-thread-write-or-throw.util';
 import { replaceAgentChatChannelRuleGrants } from 'src/engine/metadata-modules/ai/ai-chat/utils/replace-agent-chat-channel-rule-grants.util';
 import { throwAgentChatThreadNotFound } from 'src/engine/metadata-modules/ai/ai-chat/utils/throw-agent-chat-thread-not-found.util';
@@ -470,12 +471,22 @@ export class AgentChatSharingService {
             workspaceId: args.workspaceId,
             channelId: args.channelId,
           });
-          await acquireAgentChatChannelGrantLocksForThreadWriteOrThrow({
-            manager,
-            workspaceId: args.workspaceId,
-            channelIds: [args.channelId],
-          });
         }
+        const previousChannelIds = isDefined(args.id)
+          ? await findAgentChatChannelGrantSourceIds({
+              manager,
+              workspaceId: args.workspaceId,
+              objectMetadataId: objectMetadata.id,
+              threadId: args.id,
+            })
+          : [];
+
+        await acquireAgentChatChannelGrantLocksForThreadWriteOrThrow({
+          manager,
+          workspaceId: args.workspaceId,
+          channelIds: [args.channelId, ...previousChannelIds],
+        });
+
         const records = await manager.query<AgentChatThreadWorkspaceEntity[]>(
           `INSERT INTO ${table('agentChatThread')} (id, title, "workspaceMemberId"${privateColumn}${isDefined(args.channelId) ? ', "channelId"' : ''})
            VALUES ($1, $2, $3${privateValue}${isDefined(args.channelId) ? ', $4' : ''}) RETURNING *`,
