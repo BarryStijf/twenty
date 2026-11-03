@@ -154,6 +154,7 @@ describe('compileOutboundEmailContent', () => {
     expect(html).toContain('background-color:#f4f4f5');
     expect(html).toContain('background-color:#ffffff');
     expect(html).toContain('max-width:600px');
+    expect(html).not.toContain('width="600"');
   });
 
   it('should keep the bare body for documents without a theme', async () => {
@@ -169,6 +170,108 @@ describe('compileOutboundEmailContent', () => {
 
     expect(html).toContain('Workflow email');
     expect(html).not.toContain('max-width:600px');
+  });
+
+  it('should constrain marked Maily documents for Outlook', async () => {
+    const html = await compileDocument({
+      type: 'doc',
+      attrs: {
+        canvasTheme: {
+          pageBackground: '#f4f4f5',
+          bodyBackground: '#ffffff',
+          textColor: '#18181b',
+          width: '640px',
+          padding: '24px',
+          cornerRadius: '8px',
+        },
+        vidalcoMaily: {
+          format: 'vidalco-maily',
+          version: 1,
+          contentJson: { type: 'doc', content: [] },
+          imageFileIds: {},
+        },
+      },
+      content: [
+        {
+          type: 'html',
+          attrs: {
+            html: '<table width="100%"><tr><td>Section</td></tr></table><img src="https://example.com/wide.png" width="1200" style="width:1200px;height:800px">',
+          },
+        },
+      ],
+    } as unknown as EmailDocument);
+
+    expect(html).toContain(
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">',
+    );
+    expect(html).toContain(
+      '<table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;">',
+    );
+    const wideImage = html.match(/<img[^>]*wide\.png[^>]*>/)?.[0];
+
+    expect(wideImage).toContain('width="600"');
+    expect(wideImage).toContain('height="400"');
+    expect(wideImage).toMatch(
+      /style="[^"]*width:100%;[^"]*max-width:100%;[^"]*height:auto;[^"]*display:block;/,
+    );
+  });
+
+  it('should preserve Maily image dimensions edited below the content width', async () => {
+    const html = await compileDocument({
+      type: 'doc',
+      attrs: {
+        vidalcoMaily: {
+          format: 'vidalco-maily',
+          version: 1,
+          contentJson: { type: 'doc', content: [] },
+          imageFileIds: {},
+        },
+      },
+      content: [
+        {
+          type: 'html',
+          attrs: {
+            html: '<img src="https://example.com/logo.png" style="width:320px;height:180px;max-width:100%">',
+          },
+        },
+      ],
+    } as unknown as EmailDocument);
+
+    const logoImage = html.match(/<img[^>]*logo\.png[^>]*>/)?.[0];
+
+    expect(logoImage).toContain('width="320"');
+    expect(logoImage).toContain('height="180"');
+    expect(logoImage).toMatch(/style="[^"]*width:320px;[^"]*height:180px;/);
+    expect(logoImage).not.toContain('height:auto');
+  });
+
+  it('should hide default Maily section borders without changing custom borders', async () => {
+    const html = await compileDocument({
+      type: 'doc',
+      attrs: {
+        vidalcoMaily: {
+          format: 'vidalco-maily',
+          version: 1,
+          contentJson: { type: 'doc', content: [] },
+          imageFileIds: {},
+        },
+      },
+      content: [
+        {
+          type: 'html',
+          attrs: {
+            html: '<table><tr><td data-border="default" style="border-color:#e2e2e2;border-width:2px;border-style:solid;background-color:#fff">Default</td><td data-border="custom" style="border-color:#95c11f;border-width:2px;border-style:solid">Custom</td></tr></table>',
+          },
+        },
+      ],
+    } as unknown as EmailDocument);
+
+    const defaultCell = html.match(/<td[^>]*data-border="default"[^>]*>/)?.[0];
+    const customCell = html.match(/<td[^>]*data-border="custom"[^>]*>/)?.[0];
+
+    expect(defaultCell).toContain('border:none');
+    expect(customCell).not.toContain('border:none');
+    expect(customCell).toContain('border-color:#95c11f');
   });
 
   it('should embed safe raw HTML blocks', async () => {

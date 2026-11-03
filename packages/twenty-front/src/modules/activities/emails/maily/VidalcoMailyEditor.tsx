@@ -34,9 +34,19 @@ import {
 } from './mailySaveBarrier';
 
 import '@maily-to/core/style.css';
-import 'tippy.js/dist/tippy.css';
 
 const StyledContainer = styled.div`
+  --mly-container-xs: 320px;
+  --mly-radius-lg: 8px;
+  --mly-radius-md: 6px;
+  --mly-radius-sm: 4px;
+  --mly-radius-xl: 12px;
+  --mly-spacing: 4px;
+  --mly-text-base: 16px;
+  --mly-text-lg: 18px;
+  --mly-text-sm: 14px;
+  --mly-text-xs: 12px;
+
   background: #ffffff;
   color: ${themeCssVariables.font.color.primary};
   flex: 1;
@@ -45,6 +55,9 @@ const StyledContainer = styled.div`
   padding: 16px;
 
   #mly-editor {
+    font-family: var(--mly-font-sans);
+    font-size: 16px;
+    line-height: 24px;
     margin: 0 auto;
     max-width: 100%;
   }
@@ -56,6 +69,8 @@ const StyledContainer = styled.div`
   }
   #mly-editor .tiptap {
     color: var(--maily-text-color);
+    font-size: 16px;
+    line-height: 28px;
     min-height: 360px;
   }
   #mly-editor .tiptap > * {
@@ -243,6 +258,7 @@ export const VidalcoMailyEditor = ({
   return (
     <StyledContainer
       aria-label={t`Campaign email content`}
+      className="vidalco-maily-scope"
       onKeyDown={(event) => event.stopPropagation()}
       onKeyUp={(event) => event.stopPropagation()}
     >

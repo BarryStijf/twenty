@@ -36,7 +36,7 @@ test('Maily native UX, browser HTML rendering and editable source round trip', a
   await page.goto('/');
   const editor = page.locator('.tiptap');
   await expect(editor).toBeVisible();
-  await expect(editor).toHaveCSS('font-family', /Inter/);
+  await expect(editor).toHaveCSS('font-family', /ui-sans-serif/);
   await expect(editor).toHaveAttribute('contenteditable', 'true');
   await expect(page.getByLabel('Campaign email content')).toHaveCSS(
     'background-color',
@@ -55,6 +55,22 @@ test('Maily native UX, browser HTML rendering and editable source round trip', a
   await editor.locator('p').first().click();
   await page.keyboard.type('/');
   const slashMenu = page.locator('#slash-command');
+  const slashTippyRoot = page
+    .locator('body > [data-tippy-root]')
+    .filter({ has: slashMenu });
+  await expect(slashTippyRoot).toHaveCSS('width', '288px');
+  await expect(slashTippyRoot.locator('.tippy-box')).toHaveCSS(
+    'background-color',
+    'rgba(0, 0, 0, 0)',
+  );
+  await expect(slashMenu.locator('button').first()).toHaveCSS(
+    'border-width',
+    '0px',
+  );
+  await expect(slashMenu.locator('button').first()).toHaveCSS(
+    'font-size',
+    '14px',
+  );
   for (const block of [
     'Text',
     'Heading 1',
@@ -109,8 +125,12 @@ test('Maily native UX, browser HTML rendering and editable source round trip', a
   await expect(page.getByTestId('global-shortcut-count')).toHaveText('0');
   await page.keyboard.type('@voor');
   await expect(page.getByTestId('global-shortcut-count')).toHaveText('0');
-  await page
-    .locator('[data-tippy-root]')
+  const variableMenu = page.locator('body > [data-tippy-root]').filter({
+    has: page.getByRole('button', { name: 'Voornaam', exact: true }),
+  });
+  await expect(variableMenu).toHaveCSS('width', '256px');
+  await expect(variableMenu).toHaveCSS('font-family', /ui-sans-serif/);
+  await variableMenu
     .getByRole('button', { name: 'Voornaam', exact: true })
     .click();
   await page.keyboard.press('Escape');
@@ -245,7 +265,7 @@ test('Maily interaction states and block dragging remain available', async ({
   await expect(boldButton).toBeVisible();
   await boldButton.click();
   await expect(boldButton).toHaveAttribute('data-state', 'true');
-  await expect(boldButton).toHaveCSS('background-color', 'rgb(243, 244, 246)');
+  await expect(boldButton).toHaveCSS('background-color', 'rgb(244, 245, 246)');
 
   await firstParagraph.hover();
   const secondParagraph = editor.getByText('Second block', { exact: true });

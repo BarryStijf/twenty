@@ -45,6 +45,14 @@ test('Maily source survives a canonical Twenty round trip and native rendering',
           buttonColor: '#95C11F',
         },
       },
+      {
+        type: 'image',
+        attrs: {
+          src: 'https://example.com/wide-image.png',
+          width: '1200',
+          height: '800',
+        },
+      },
     ],
   };
   const body = await renderMailyCampaignBody({
@@ -76,6 +84,18 @@ test('Maily source survives a canonical Twenty round trip and native rendering',
   });
   assert.match(testMail.html, /&lt;Sanne &amp; Co&gt;/);
   assert.match(testMail.html, /Montserrat/);
+  assert.match(
+    testMail.html,
+    /<table[^>]*width="100%"[^>]*style="width:\s*100%;?"/i,
+  );
+  assert.match(
+    testMail.html,
+    /<table[^>]*align="center"[^>]*width="600"[^>]*style="[^"]*width:\s*100%;[^"]*max-width:\s*600px;[^"]*margin:\s*0(?:px)? auto;?[^"]*"/i,
+  );
+  assert.match(
+    testMail.html,
+    /<img[^>]*wide-image\.png[^>]*style="[^"]*width:\s*100%;[^"]*max-width:\s*100%;[^"]*height:\s*auto;[^"]*display:\s*block;?[^"]*"/i,
+  );
   assert.doesNotMatch(testMail.html, /<Sanne/);
   const batch = await compileCampaignBatchTemplate({
     subjectTemplate: 'Nieuws',
@@ -83,6 +103,8 @@ test('Maily source survives a canonical Twenty round trip and native rendering',
   });
   assert.deepEqual(batch.variableNames, ['name.firstName']);
   assert.match(batch.template.html, /\{\{v_h_0\}\}/);
+  assert.match(batch.template.html, /width="600"/i);
+  assert.match(batch.template.html, /max-width:\s*600px/i);
   const replacements = buildCampaignBatchReplacements({
     variableNames: batch.variableNames,
     variables: { 'name.firstName': '<Sanne & Co>' },
