@@ -1076,44 +1076,93 @@ describe('Chat channels through the authenticated API', () => {
     ]);
   });
 
-  it("clears a destroyed chat's old channel grants before reusing its id elsewhere", async () => {
-    const previousChannelId = await createChannel();
-    const destinationChannelId = await createChannel();
-    const threadId = await createThreadInChannel(previousChannelId);
+  it.each(['same', 'other', 'private'] as const)(
+    'recreates a destroyed chat in the %s channel scope while its old grants are rewritten',
+    async (destination) => {
+      const channelId = await createChannel();
+      const otherChannelId =
+        destination === 'other' ? await createChannel() : undefined;
+      const recreatedChannelId =
+        destination === 'same' ? channelId : otherChannelId;
+      const threadId = await createThreadInChannel(channelId);
 
-    createdThreadIds.splice(createdThreadIds.indexOf(threadId), 1);
-    await destroyAgentChatThread({ threadId });
+      await global.testDataSource.query(
+        `DELETE FROM ${SCHEMA}."recordShare" WHERE "recordId" = $1 AND "rowCause" = 'RULE'`,
+        [threadId],
+      );
 
-    const queryRunner = await holdChannelGrantLock({
-      channelId: previousChannelId,
-      mode: 'exclusive',
-    });
+      const queryRunner = await holdChannelGrantLock({
+        channelId,
+        mode: 'exclusive',
+      });
+      const [prefetchedGrant]: { roleId: string; channelId: string }[] =
+        await queryRunner.query(
+          `SELECT role.id AS "roleId", thread."channelId"
+         FROM ${SCHEMA}."agentChatThread" thread
+         JOIN core."role" role ON role."workspaceId" = $2
+           AND role."canAccessAllAgentChatChannels" = true
+         WHERE thread.id = $1 LIMIT 1`,
+          [threadId, SEED_APPLE_WORKSPACE_ID],
+        );
+      const [{ processId }]: { processId: number }[] = await queryRunner.query(
+        'SELECT pg_backend_pid() AS "processId"',
+      );
 
-    const pendingCreate = getAppProviderByClassName<AgentChatThreadService>(
-      'AgentChatThreadService',
-    ).createThreadIfMissing({
-      workspaceId: SEED_APPLE_WORKSPACE_ID,
-      workspaceMemberId: JANE,
-      threadId,
-      channelId: destinationChannelId,
-    });
+      expect(prefetchedGrant).toBeDefined();
+      createdThreadIds.splice(createdThreadIds.indexOf(threadId), 1);
+      await destroyAgentChatThread({ threadId });
+      expect(await readChannelGrants(threadId)).toEqual([]);
 
-    await waitForBlockedChannelGrantLock(previousChannelId);
-    await queryRunner.query(
-      `DELETE FROM ${SCHEMA}."recordShare" WHERE "rowCause" = 'RULE' AND "sourceId" = $1`,
-      [previousChannelId],
-    );
-    await queryRunner.commitTransaction();
-    await pendingCreate;
-    createdThreadIds.push(threadId);
+      let hasCreationFinished = false;
+      const pendingCreate = getAppProviderByClassName<AgentChatThreadService>(
+        'AgentChatThreadService',
+      )
+        .createThreadIfMissing({
+          workspaceId: SEED_APPLE_WORKSPACE_ID,
+          workspaceMemberId: JANE,
+          threadId,
+          channelId: recreatedChannelId,
+        })
+        .finally(() => {
+          hasCreationFinished = true;
+        });
 
-    expect((await readChannelState(threadId)).channelId).toBe(
-      destinationChannelId,
-    );
-    expect(await readChannelGrants(threadId)).toEqual([
-      { principalType: 'ROLE', sourceId: destinationChannelId },
-    ]);
-  });
+      await Promise.race([
+        pendingCreate,
+        expectEventually(async () => {
+          if (hasCreationFinished) {
+            return;
+          }
+
+          const [{ isBlocked }]: { isBlocked: boolean }[] =
+            await global.testDataSource.query(
+              'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS "isBlocked"',
+              [processId],
+            );
+
+          expect(isBlocked).toBe(true);
+        }),
+      ]);
+      await insertChannelGrant({
+        queryRunner,
+        threadId,
+        roleId: prefetchedGrant.roleId,
+        channelId: prefetchedGrant.channelId,
+      });
+      await queryRunner.commitTransaction();
+      await pendingCreate;
+      createdThreadIds.push(threadId);
+
+      expect((await readChannelState(threadId)).channelId).toBe(
+        recreatedChannelId ?? null,
+      );
+      expect(await readChannelGrants(threadId)).toEqual(
+        isDefined(recreatedChannelId)
+          ? [{ principalType: 'ROLE', sourceId: recreatedChannelId }]
+          : [],
+      );
+    },
+  );
 
   it('refuses a role from outside the workspace', async () => {
     const response = await makeMetadataApiRequest({
