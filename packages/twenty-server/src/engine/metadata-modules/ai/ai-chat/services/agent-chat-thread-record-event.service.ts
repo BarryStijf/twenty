@@ -123,18 +123,19 @@ export class AgentChatThreadRecordEventService {
       return;
     }
 
-    const normalizeThread = (thread: AgentChatThreadWorkspaceEntity) =>
-      formatResult<AgentChatThreadWorkspaceEntity>(
-        thread,
-        objectMetadata,
-        flatObjectMetadataMaps,
-        flatFieldMetadataMaps,
-      );
-    const events = threads
-      .map(({ before, after }) =>
+    const formattedThreadSnapshots = formatResult<
+      [AgentChatThreadWorkspaceEntity, AgentChatThreadWorkspaceEntity][]
+    >(
+      threads.map(({ before, after }) => [before, after]),
+      objectMetadata,
+      flatObjectMetadataMaps,
+      flatFieldMetadataMaps,
+    );
+    const events = formattedThreadSnapshots
+      .map(([threadBefore, threadAfter]) =>
         buildAgentChatThreadUpdateEvent({
-          threadBefore: normalizeThread(before),
-          threadAfter: normalizeThread(after),
+          threadBefore,
+          threadAfter,
           objectMetadata,
           flatFieldMetadataMaps,
         }),
