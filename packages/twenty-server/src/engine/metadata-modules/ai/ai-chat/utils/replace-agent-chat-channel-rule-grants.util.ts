@@ -13,14 +13,11 @@ import {
 
 import { AgentChatChannelRoleEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel-role.entity';
 import { AgentChatChannelEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel.entity';
+import { type AgentChatChannelGrantScope } from 'src/engine/metadata-modules/ai/ai-chat/types/agent-chat-channel-grant-scope.type';
 import { ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
 import { type RecordShareInput } from 'src/engine/permissions/record-share/types/record-share-input.type';
 import { getWorkspaceSchemaName } from 'src/engine/workspace-datasource/utils/get-workspace-schema-name.util';
-
-type AgentChatChannelGrantScope =
-  | { threadIds: string[] }
-  | { channelId: string };
 
 type ChannelRuleGrant = Pick<
   RecordShareInput,
@@ -49,9 +46,9 @@ const buildScopeConditions = (scope: AgentChatChannelGrantScope) =>
         parameters: { threadIds: scope.threadIds },
       }
     : {
-        thread: 'thread."channelId" = :channelId',
-        recordShare: 'record_share."sourceId" = :channelId',
-        parameters: { channelId: scope.channelId },
+        thread: 'thread."channelId" = ANY(:channelIds::uuid[])',
+        recordShare: 'record_share."sourceId" = ANY(:channelIds::uuid[])',
+        parameters: { channelIds: scope.channelIds },
       };
 
 const findThreadObjectMetadataId = async ({
@@ -188,7 +185,9 @@ export const replaceAgentChatChannelRuleGrants = async ({
   workspaceId: string;
   scope: AgentChatChannelGrantScope;
 }): Promise<void> => {
-  if ('threadIds' in scope && !isNonEmptyArray(scope.threadIds)) {
+  if (
+    !isNonEmptyArray('threadIds' in scope ? scope.threadIds : scope.channelIds)
+  ) {
     return;
   }
 

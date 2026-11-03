@@ -1,10 +1,18 @@
 import { Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
 
-import { isDefined, removeUndefinedFields } from 'twenty-shared/utils';
+import {
+  isDefined,
+  isNonEmptyArray,
+  removeUndefinedFields,
+} from 'twenty-shared/utils';
+import { DataSource, In, Not } from 'typeorm';
 import { v4 } from 'uuid';
 
 import { ApplicationService } from 'src/engine/core-modules/application/application.service';
 import { type FlatApplication } from 'src/engine/core-modules/application/types/flat-application.type';
+import { AgentChatChannelRoleEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel-role.entity';
+import { AgentChatChannelEntity } from 'src/engine/metadata-modules/agent-chat-channel/entities/agent-chat-channel.entity';
 import { addRoleIdsToFlatAgentChatChannel } from 'src/engine/metadata-modules/agent-chat-channel/utils/add-role-ids-to-flat-agent-chat-channel.util';
 import { assertAgentChatChannelOwnedByApplicationOrThrow } from 'src/engine/metadata-modules/agent-chat-channel/utils/assert-agent-chat-channel-owned-by-application-or-throw.util';
 import { buildAgentChatChannelRolesToCreate } from 'src/engine/metadata-modules/agent-chat-channel/utils/build-agent-chat-channel-roles-to-create.util';
@@ -12,6 +20,8 @@ import { findAgentChatChannelRoleUniversalIdentifiersOrThrow } from 'src/engine/
 import { findFlatAgentChatChannelOrThrow } from 'src/engine/metadata-modules/agent-chat-channel/utils/find-flat-agent-chat-channel-or-throw.util';
 import { validateAgentChatChannelNameOrThrow } from 'src/engine/metadata-modules/agent-chat-channel/utils/validate-agent-chat-channel-name-or-throw.util';
 import { type FlatAgentChatChannelWithRoleIds } from 'src/engine/metadata-modules/agent-chat-channel/types/flat-agent-chat-channel-with-role-ids.type';
+import { acquireAgentChatChannelGrantLocks } from 'src/engine/metadata-modules/ai/ai-chat/utils/acquire-agent-chat-channel-grant-locks.util';
+import { replaceAgentChatChannelRuleGrants } from 'src/engine/metadata-modules/ai/ai-chat/utils/replace-agent-chat-channel-rule-grants.util';
 import { type FlatAgentChatChannelRole } from 'src/engine/metadata-modules/flat-agent-chat-channel-role/types/flat-agent-chat-channel-role.type';
 import { type FlatAgentChatChannel } from 'src/engine/metadata-modules/flat-agent-chat-channel/types/flat-agent-chat-channel.type';
 import { WorkspaceManyOrAllFlatEntityMapsCacheService } from 'src/engine/metadata-modules/flat-entity/services/workspace-many-or-all-flat-entity-maps-cache.service';
@@ -48,6 +58,8 @@ type ChannelMaps = Pick<
 @Injectable()
 export class AgentChatChannelMetadataService {
   constructor(
+    @InjectDataSource()
+    private readonly coreDataSource: DataSource,
     private readonly applicationService: ApplicationService,
     private readonly flatEntityMapsCacheService: WorkspaceManyOrAllFlatEntityMapsCacheService,
     private readonly workspaceMigrationValidateBuildAndRunService: WorkspaceMigrationValidateBuildAndRunService,
@@ -108,11 +120,16 @@ export class AgentChatChannelMetadataService {
       callingApplication ??
       (await this.findWorkspaceCustomFlatApplication(workspaceId));
 
-    const channel = await this.findOrInsertChannel({
+    const existingChannel = await this.findOrInsertChannel({
       workspaceId,
       applicationUniversalIdentifier: ownerFlatApplication.universalIdentifier,
       universalIdentifier: universalIdentifier?.toLowerCase() ?? v4(),
       ...channelToCreate,
+    });
+    const channel = await this.reclaimRetainedChannel({
+      workspaceId,
+      channel: existingChannel,
+      ownerFlatApplication,
     });
 
     assertAgentChatChannelOwnedByApplicationOrThrow({
@@ -258,6 +275,140 @@ export class AgentChatChannelMetadataService {
     });
   }
 
+  // Migrations cannot change an entity's application, hence the direct writes
+  async transferApplicationChannelsToWorkspace({
+    workspaceId,
+    applicationId,
+    applicationUniversalIdentifier,
+    shouldKeepAgentChatChannels,
+  }: {
+    workspaceId: string;
+    applicationId: string;
+    applicationUniversalIdentifier: string;
+    shouldKeepAgentChatChannels: boolean;
+  }): Promise<void> {
+    const workspaceCustomFlatApplication =
+      await this.findWorkspaceCustomFlatApplication(workspaceId);
+
+    const transferredChannelIds = await this.coreDataSource.transaction(
+      async (manager) => {
+        const transferredChannelsResult = await manager
+          .getRepository(AgentChatChannelEntity)
+          .update(
+            {
+              workspaceId,
+              applicationId,
+              ...(!shouldKeepAgentChatChannels
+                ? {
+                    retainedApplicationUniversalIdentifier:
+                      applicationUniversalIdentifier,
+                  }
+                : {}),
+            },
+            {
+              applicationId: workspaceCustomFlatApplication.id,
+              retainedApplicationUniversalIdentifier:
+                applicationUniversalIdentifier,
+              retainedApplicationId: applicationId,
+            },
+            { returning: ['id'] },
+          );
+        const transferredChannels: Pick<AgentChatChannelEntity, 'id'>[] =
+          transferredChannelsResult.raw;
+        const channelIds = transferredChannels.map(({ id }) => id);
+
+        if (!isNonEmptyArray(channelIds)) {
+          return channelIds;
+        }
+
+        await acquireAgentChatChannelGrantLocks({
+          manager,
+          workspaceId,
+          channelIds,
+          mode: 'exclusive',
+        });
+
+        await manager.update(
+          AgentChatChannelRoleEntity,
+          { workspaceId, channelId: In(channelIds), applicationId },
+          { applicationId: workspaceCustomFlatApplication.id },
+        );
+
+        await replaceAgentChatChannelRuleGrants({
+          manager,
+          workspaceId,
+          scope: { channelIds },
+        });
+
+        return channelIds;
+      },
+    );
+
+    if (!isNonEmptyArray(transferredChannelIds)) {
+      return;
+    }
+
+    await this.flatEntityMapsCacheService.invalidateFlatEntityMaps({
+      workspaceId,
+      flatMapsKeys: [
+        'flatAgentChatChannelMaps',
+        'flatAgentChatChannelRoleMaps',
+        'flatRoleMaps',
+      ],
+    });
+  }
+
+  private async reclaimRetainedChannel({
+    workspaceId,
+    channel,
+    ownerFlatApplication,
+  }: {
+    workspaceId: string;
+    channel: FlatAgentChatChannelWithRoleIds;
+    ownerFlatApplication: Pick<FlatApplication, 'id' | 'universalIdentifier'>;
+  }): Promise<FlatAgentChatChannelWithRoleIds> {
+    const isRetainedByCallingApplication =
+      channel.retainedApplicationUniversalIdentifier ===
+      ownerFlatApplication.universalIdentifier;
+    const isRetainedByAnotherInstallation =
+      isDefined(channel.retainedApplicationId) &&
+      channel.retainedApplicationId !== ownerFlatApplication.id;
+
+    if (
+      channel.applicationId === ownerFlatApplication.id ||
+      !isRetainedByCallingApplication ||
+      !isRetainedByAnotherInstallation
+    ) {
+      return channel;
+    }
+
+    const workspaceCustomFlatApplication =
+      await this.findWorkspaceCustomFlatApplication(workspaceId);
+
+    if (channel.applicationId !== workspaceCustomFlatApplication.id) {
+      return channel;
+    }
+
+    await this.coreDataSource.getRepository(AgentChatChannelEntity).update(
+      {
+        id: channel.id,
+        workspaceId,
+        applicationId: workspaceCustomFlatApplication.id,
+        retainedApplicationUniversalIdentifier:
+          ownerFlatApplication.universalIdentifier,
+        retainedApplicationId: Not(ownerFlatApplication.id),
+      },
+      { applicationId: ownerFlatApplication.id },
+    );
+
+    await this.flatEntityMapsCacheService.invalidateFlatEntityMaps({
+      workspaceId,
+      flatMapsKeys: ['flatAgentChatChannelMaps'],
+    });
+
+    return this.findChannelOrThrow({ workspaceId, channelId: channel.id });
+  }
+
   private async insertChannel({
     workspaceId,
     applicationUniversalIdentifier,
@@ -294,6 +445,8 @@ export class AgentChatChannelMetadataService {
           channelRoleUniversalIdentifiers: [],
           navigationMenuItemUniversalIdentifiers: [],
           applicationUniversalIdentifier,
+          retainedApplicationUniversalIdentifier: null,
+          retainedApplicationId: null,
           createdAt: now,
           updatedAt: now,
         },
