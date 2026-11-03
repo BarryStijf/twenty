@@ -3,7 +3,12 @@
 import { styled } from '@linaria/react';
 import { t } from '@lingui/core/macro';
 import { useMemo } from 'react';
-import { parseCanonicalEmailDocument, parseJson } from 'twenty-shared/utils';
+import {
+  CANVAS_THEME_DEFAULTS,
+  parseCanonicalEmailDocument,
+  parseJson,
+  resolveCanvasTheme,
+} from 'twenty-shared/utils';
 import { IconEye, IconX } from 'twenty-ui/icon';
 import { Button } from 'twenty-ui/primitives/input';
 import { Dialog } from 'twenty-ui/primitives/surfaces';
@@ -17,6 +22,7 @@ const StyledPreviewFrame = styled.iframe`
   background: #ffffff;
   border: 0;
   height: calc(80vh / var(--t-zoom, 1));
+  margin: 0 auto;
   width: 100%;
 `;
 
@@ -32,14 +38,21 @@ const StyledTitle = styled.span`
   color: ${themeCssVariables.font.color.primary};
 `;
 
-const getPreviewDocument = (body: string): string | null => {
+const getPreview = (
+  body: string,
+): { document: string; width: string } | null => {
   const parsed = parseCanonicalEmailDocument(parseJson<unknown>(body));
   if (!parsed.success) return null;
   const htmlNode = parsed.document.content?.find(
     (node) => node.type === 'html' && typeof node.attrs?.html === 'string',
   );
   if (typeof htmlNode?.attrs?.html !== 'string') return null;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0">${htmlNode.attrs.html}</body></html>`;
+  return {
+    document: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0">${htmlNode.attrs.html}</body></html>`,
+    width:
+      resolveCanvasTheme(parsed.document.attrs?.canvasTheme)?.width ??
+      CANVAS_THEME_DEFAULTS.width,
+  };
 };
 
 export const MailyEmailPreview = ({
@@ -53,20 +66,20 @@ export const MailyEmailPreview = ({
 }) => {
   const dialogId = `maily-email-preview-${campaignId}`;
   const { openDialog, closeDialog } = useDialog();
-  const previewDocument = useMemo(() => getPreviewDocument(body), [body]);
+  const preview = useMemo(() => getPreview(body), [body]);
 
   return (
     <>
       <Button
         aria-label={t`Preview email`}
-        disabled={!previewDocument || rendering}
+        disabled={!preview || rendering}
         onClick={() => openDialog(dialogId)}
         size="sm"
         startIcon={<IconEye />}
       >
         {t`Preview email`}
       </Button>
-      {previewDocument && (
+      {preview && (
         <DialogInstance
           dialogId={dialogId}
           dismissible
@@ -96,7 +109,8 @@ export const MailyEmailPreview = ({
                 <StyledPreviewFrame
                   referrerPolicy="no-referrer"
                   sandbox=""
-                  srcDoc={previewDocument}
+                  srcDoc={preview.document}
+                  style={{ maxWidth: preview.width }}
                   title={t`Email preview`}
                 />
               </Dialog.Body>

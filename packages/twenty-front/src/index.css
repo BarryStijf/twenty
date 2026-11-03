@@ -128,3 +128,13 @@ body:has(.vidalco-maily-scope)
     vertical-align: middle;
   }
 }
+
+/* Maily updates these classes and attributes during keyboard navigation and
+   text selection. Keep their state visible even when app button styles win. */
+body:has(.vidalco-maily-scope) #slash-command button[class~='mly:bg-gray-100'] {
+  background-color: var(--mly-color-gray-100);
+}
+
+.vidalco-maily-scope #mly-editor button[data-state='true'] {
+  background-color: var(--mly-color-soft-gray);
+}

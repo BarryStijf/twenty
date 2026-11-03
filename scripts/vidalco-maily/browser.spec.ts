@@ -71,6 +71,19 @@ test('Maily native UX, browser HTML rendering and editable source round trip', a
     'font-size',
     '14px',
   );
+  const firstSlashCommand = slashMenu.locator('button').first();
+  const secondSlashCommand = slashMenu.locator('button').nth(1);
+  await expect(firstSlashCommand).toHaveClass(/mly:bg-gray-100/);
+  await expect(firstSlashCommand).not.toHaveCSS(
+    'background-color',
+    'rgba(0, 0, 0, 0)',
+  );
+  await page.keyboard.press('ArrowDown');
+  await expect(secondSlashCommand).toHaveClass(/mly:bg-gray-100/);
+  await expect(secondSlashCommand).not.toHaveCSS(
+    'background-color',
+    'rgba(0, 0, 0, 0)',
+  );
   for (const block of [
     'Text',
     'Heading 1',
@@ -162,7 +175,9 @@ test('Maily native UX, browser HTML rendering and editable source round trip', a
   await expect(
     page.getByRole('dialog', { name: 'Email preview' }),
   ).toBeVisible();
-  await expect(page.locator('iframe[title="Email preview"]')).toBeVisible();
+  const previewFrame = page.locator('iframe[title="Email preview"]');
+  await expect(previewFrame).toBeVisible();
+  await expect(previewFrame).toHaveCSS('max-width', '640px');
   await page.getByRole('button', { name: 'Close preview' }).click();
   const saved = JSON.parse(
     (await page.getByTestId('saved-source').textContent()) ?? '{}',
@@ -267,8 +282,13 @@ test('Maily interaction states and block dragging remain available', async ({
   await expect(boldButton).toHaveAttribute('data-state', 'true');
   await expect(boldButton).toHaveCSS('background-color', 'rgb(244, 245, 246)');
 
-  await firstParagraph.hover();
   const secondParagraph = editor.getByText('Second block', { exact: true });
+  await secondParagraph.click();
+  await firstParagraph.click({ clickCount: 3 });
+  await expect(boldButton).toHaveAttribute('data-state', 'true');
+  await expect(boldButton).toHaveCSS('background-color', 'rgb(244, 245, 246)');
+
+  await firstParagraph.hover();
   const secondParagraphBox = await secondParagraph.boundingBox();
   await dragHandle.dragTo(secondParagraph, {
     force: true,
