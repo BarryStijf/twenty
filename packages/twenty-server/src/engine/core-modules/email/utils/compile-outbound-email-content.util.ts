@@ -126,8 +126,12 @@ const removeDefaultMailySectionBorders = (html: string): string =>
         /(?:^|;)\s*border-color:\s*#e2e2e2(?:;|$)/i.test(style) &&
         /(?:^|;)\s*border-width:\s*2px(?:;|$)/i.test(style) &&
         /(?:^|;)\s*border-style:\s*solid(?:;|$)/i.test(style);
+      const isTransparentZeroWidthBorder =
+        /(?:^|;)\s*border-color:\s*transparent(?:;|$)/i.test(style) &&
+        /(?:^|;)\s*border-width:\s*0(?:px)?(?:;|$)/i.test(style) &&
+        /(?:^|;)\s*border-style:\s*solid(?:;|$)/i.test(style);
 
-      return ` style=${quote}${style}${style.endsWith(';') ? '' : ';'}${isDefaultSectionBorder ? 'border:none;' : ''}${quote}`;
+      return ` style=${quote}${style}${style.endsWith(';') ? '' : ';'}${isDefaultSectionBorder || isTransparentZeroWidthBorder ? 'border:none;' : ''}${quote}`;
     },
   );
 

@@ -245,7 +245,7 @@ describe('compileOutboundEmailContent', () => {
     expect(logoImage).not.toContain('height:auto');
   });
 
-  it('should hide default Maily section borders without changing custom borders', async () => {
+  it('should hide Outlook-visible Maily borders without changing custom borders', async () => {
     const html = await compileDocument({
       type: 'doc',
       attrs: {
@@ -260,16 +260,20 @@ describe('compileOutboundEmailContent', () => {
         {
           type: 'html',
           attrs: {
-            html: '<table><tr><td data-border="default" style="border-color:#e2e2e2;border-width:2px;border-style:solid;background-color:#fff">Default</td><td data-border="custom" style="border-color:#95c11f;border-width:2px;border-style:solid">Custom</td></tr></table>',
+            html: '<table><tr><td data-border="default" style="border-color:#e2e2e2;border-width:2px;border-style:solid;background-color:#fff">Default</td><td data-border="transparent" style="border-style:solid;border-width:0px;border-color:transparent">Transparent</td><td data-border="custom" style="border-color:#95c11f;border-width:2px;border-style:solid">Custom</td></tr></table>',
           },
         },
       ],
     } as unknown as EmailDocument);
 
     const defaultCell = html.match(/<td[^>]*data-border="default"[^>]*>/)?.[0];
+    const transparentCell = html.match(
+      /<td[^>]*data-border="transparent"[^>]*>/,
+    )?.[0];
     const customCell = html.match(/<td[^>]*data-border="custom"[^>]*>/)?.[0];
 
     expect(defaultCell).toContain('border:none');
+    expect(transparentCell).toContain('border:none');
     expect(customCell).not.toContain('border:none');
     expect(customCell).toContain('border-color:#95c11f');
   });
