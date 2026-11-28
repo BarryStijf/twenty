@@ -202,11 +202,15 @@ describe('compileOutboundEmailContent', () => {
     } as unknown as EmailDocument);
 
     expect(html).toContain(
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">',
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f4f5" style="width:100%;background-color:#f4f4f5;">',
     );
     expect(html).toContain(
-      '<table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;">',
+      '<table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:600px;margin:0 auto;background-color:#ffffff;color:#18181b;">',
     );
+    expect(html).toContain(
+      '<td bgcolor="#ffffff" style="background-color:#ffffff;color:#18181b;">',
+    );
+    expect(html).toContain('VIDALCO_MAILY_FOOTER_7E3F2A91');
     const wideImage = html.match(/<img[^>]*wide\.png[^>]*>/)?.[0];
 
     expect(wideImage).toContain('width="600"');
@@ -214,6 +218,36 @@ describe('compileOutboundEmailContent', () => {
     expect(wideImage).toMatch(
       /style="[^"]*width:100%;[^"]*max-width:100%;[^"]*height:auto;[^"]*display:block;/,
     );
+  });
+
+  it('should preserve custom Maily canvas colors for email clients', async () => {
+    const html = await compileDocument({
+      type: 'doc',
+      attrs: {
+        canvasTheme: {
+          pageBackground: '#102030',
+          bodyBackground: '#203040',
+          textColor: '#f1f5f9',
+        },
+        vidalcoMaily: {
+          format: 'vidalco-maily',
+          version: 1,
+          contentJson: { type: 'doc', content: [] },
+          imageFileIds: {},
+        },
+      },
+      content: [
+        {
+          type: 'html',
+          attrs: { html: '<p>Custom colors</p>' },
+        },
+      ],
+    } as unknown as EmailDocument);
+
+    expect(html).toContain('bgcolor="#102030"');
+    expect(html).toContain('background-color:#102030');
+    expect(html).toContain('bgcolor="#203040"');
+    expect(html).toContain('background-color:#203040;color:#f1f5f9');
   });
 
   it('should preserve Maily image dimensions edited below the content width', async () => {
@@ -276,6 +310,34 @@ describe('compileOutboundEmailContent', () => {
     expect(transparentCell).toContain('border:none');
     expect(customCell).not.toContain('border:none');
     expect(customCell).toContain('border-color:#95c11f');
+  });
+
+  it('should replace Maily button padding shims with an Outlook-safe table', async () => {
+    const html = await compileDocument({
+      type: 'doc',
+      attrs: {
+        vidalcoMaily: {
+          format: 'vidalco-maily',
+          version: 1,
+          contentJson: { type: 'doc', content: [] },
+          imageFileIds: {},
+        },
+      },
+      content: [
+        {
+          type: 'html',
+          attrs: {
+            html: '<a href="https://example.com" style="background-color:#95C11F;color:#222222;padding:12px 24px;mso-padding-alt:0px;text-align:center;">Open</a>',
+          },
+        },
+      ],
+    } as unknown as EmailDocument);
+
+    expect(html).toContain(
+      '<td bgcolor="#95C11F" style="background-color:#95C11F;padding:12px 24px;text-align:center;">',
+    );
+    expect(html).toContain('href="https://example.com"');
+    expect(html).toContain('padding:0;text-align:center');
   });
 
   it('should embed safe raw HTML blocks', async () => {

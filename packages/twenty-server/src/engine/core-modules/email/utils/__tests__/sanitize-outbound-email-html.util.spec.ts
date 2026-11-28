@@ -8,6 +8,15 @@ describe('outbound email sanitization', () => {
     jest.useRealTimers();
   });
 
+  it('should remove conditional comments', async () => {
+    const sanitized = await sanitizeOutboundEmailHtml(
+      '<html><body><p>Hello</p><!--[if mso]><p>Unsafe</p><![endif]--></body></html>',
+    );
+
+    expect(sanitized).not.toContain('[if mso]');
+    expect(sanitized).not.toContain('Unsafe');
+  });
+
   it('should preserve full documents preceded by comments', async () => {
     const doctype =
       '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">';

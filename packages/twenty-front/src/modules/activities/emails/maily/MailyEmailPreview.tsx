@@ -47,11 +47,12 @@ const getPreview = (
     (node) => node.type === 'html' && typeof node.attrs?.html === 'string',
   );
   if (typeof htmlNode?.attrs?.html !== 'string') return null;
+  const theme =
+    resolveCanvasTheme(parsed.document.attrs?.canvasTheme) ??
+    CANVAS_THEME_DEFAULTS;
   return {
-    document: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0">${htmlNode.attrs.html}</body></html>`,
-    width:
-      resolveCanvasTheme(parsed.document.attrs?.canvasTheme)?.width ??
-      CANVAS_THEME_DEFAULTS.width,
+    document: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;padding:${theme.pagePadding};background-color:${theme.pageBackground};color:${theme.textColor}"><div style="box-sizing:border-box;margin:0 auto;max-width:${theme.width};padding:${theme.padding};background-color:${theme.bodyBackground};color:${theme.textColor};text-align:${theme.textAlign};border:${theme.borderWidth === '' || theme.borderWidth === '0px' ? 'none' : `${theme.borderWidth} solid ${theme.borderColor}`};border-radius:${theme.cornerRadius}">${htmlNode.attrs.html}</div></body></html>`,
+    width: theme.width,
   };
 };
 

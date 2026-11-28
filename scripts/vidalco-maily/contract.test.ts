@@ -86,15 +86,20 @@ test('Maily source survives a canonical Twenty round trip and native rendering',
   assert.match(testMail.html, /Montserrat/);
   assert.match(
     testMail.html,
-    /<table[^>]*width="100%"[^>]*style="width:\s*100%;?"/i,
+    /<table[^>]*width="100%"[^>]*bgcolor="#F5F5F5"[^>]*style="[^\"]*width:\s*100%;[^\"]*background-color:\s*#F5F5F5;?[^\"]*"/i,
   );
   assert.match(
     testMail.html,
-    /<table[^>]*align="center"[^>]*width="600"[^>]*style="[^"]*width:\s*100%;[^"]*max-width:\s*600px;[^"]*margin:\s*0(?:px)? auto;?[^"]*"/i,
+    /<table[^>]*align="center"[^>]*width="600"[^>]*bgcolor="#ffffff"[^>]*style="[^"]*width:\s*100%;[^"]*max-width:\s*600px;[^"]*margin:\s*0(?:px)? auto;[^"]*background-color:\s*#ffffff;[^"]*color:\s*#222222;?[^"]*"/i,
   );
   assert.match(
     testMail.html,
     /<img[^>]*wide-image\.png[^>]*style="[^"]*width:\s*100%;[^"]*max-width:\s*100%;[^"]*height:\s*auto;[^"]*display:\s*block;?[^"]*"/i,
+  );
+  assert.match(testMail.html, /VIDALCO_MAILY_FOOTER_7E3F2A91/);
+  assert.match(
+    testMail.html,
+    /<td[^>]*style="[^"]*border:\s*2px solid #95C11F;[^"]*padding:[^"]*"/i,
   );
   assert.doesNotMatch(testMail.html, /<Sanne/);
   const batch = await compileCampaignBatchTemplate({

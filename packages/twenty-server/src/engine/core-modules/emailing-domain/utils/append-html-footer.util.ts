@@ -1,4 +1,10 @@
 export const appendHtmlFooter = (html: string, footer: string): string => {
+  const mailyFooterMarker = 'VIDALCO_MAILY_FOOTER_7E3F2A91';
+
+  if (html.includes(mailyFooterMarker)) {
+    return html.replace(mailyFooterMarker, footer);
+  }
+
   const closingBodyIndex = html.search(/<\/body>(?![\s\S]*<\/body>)/i);
 
   if (closingBodyIndex !== -1) {

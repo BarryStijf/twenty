@@ -5,10 +5,12 @@ import {
   toPlainText,
 } from 'twenty-emails';
 import {
+  type CanvasTheme,
   type EmailDocument,
   isEmailDocumentShape,
   parseEmailDocument,
   parseJson,
+  resolveCanvasTheme,
 } from 'twenty-shared/utils';
 
 import { type CompiledOutboundEmailContent } from 'src/engine/core-modules/email/types/compiled-outbound-email-content.type';
@@ -17,7 +19,10 @@ import { sanitizeOutboundEmailHtml } from 'src/engine/core-modules/email/utils/s
 type RenderedContent = {
   html: string;
   isMaily: boolean;
+  canvasTheme: CanvasTheme | null;
 };
+
+const MAILY_FOOTER_MARKER = 'VIDALCO_MAILY_FOOTER_7E3F2A91';
 
 const isMailyDocument = (body: unknown): boolean => {
   if (body === null || typeof body !== 'object') {
@@ -135,23 +140,69 @@ const removeDefaultMailySectionBorders = (html: string): string =>
     },
   );
 
-const constrainMailyContent = (html: string): string => {
+const makeMailyButtonsOutlookSafe = (html: string): string =>
+  html.replace(
+    /<a\b([^>]*?)style=(['"])([^'"]*mso-padding-alt:[^'"]*)\2([^>]*)>([\s\S]*?)<\/a>/gi,
+    (
+      _match,
+      beforeStyle: string,
+      quote: string,
+      style: string,
+      afterStyle: string,
+      content: string,
+    ) => {
+      const backgroundColor =
+        style.match(/(?:^|;)\s*background-color:\s*([^;]+)/i)?.[1].trim() ??
+        '#95C11F';
+      const color =
+        style.match(/(?:^|;)\s*color:\s*([^;]+)/i)?.[1].trim() ?? '#222222';
+      const padding =
+        style.match(/(?:^|;)\s*padding:\s*([^;]+)/i)?.[1].trim() ?? '12px 24px';
+      const borderColor = style
+        .match(/(?:^|;)\s*border-color:\s*([^;]+)/i)?.[1]
+        .trim();
+      const borderWidth = style
+        .match(/(?:^|;)\s*border-width:\s*([^;]+)/i)?.[1]
+        .trim();
+      const borderStyle = style
+        .match(/(?:^|;)\s*border-style:\s*([^;]+)/i)?.[1]
+        .trim();
+      const align =
+        style.match(/(?:^|;)\s*text-align:\s*([^;]+)/i)?.[1].trim() ?? 'center';
+      const linkStyle = `${style}${style.endsWith(';') ? '' : ';'}display:block;background-color:${backgroundColor};color:${color};padding:0;text-align:${align};`;
+
+      const border =
+        borderColor && borderWidth && borderStyle
+          ? `border:${borderWidth} ${borderStyle} ${borderColor};`
+          : '';
+
+      return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td bgcolor="${backgroundColor}" style="background-color:${backgroundColor};${border}padding:${padding};text-align:${align};"><a${beforeStyle}style=${quote}${linkStyle}${quote}${afterStyle}>${content}</a></td></tr></tbody></table>`;
+    },
+  );
+
+const constrainMailyContent = (
+  html: string,
+  canvasTheme: CanvasTheme | null,
+): string => {
+  const pageBackground = canvasTheme?.pageBackground ?? '#f5f5f5';
+  const bodyBackground = canvasTheme?.bodyBackground || '#ffffff';
+  const textColor = canvasTheme?.textColor ?? '#222222';
   const wrapperStart =
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;"><tbody><tr><td align="center">' +
-    '<table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;"><tbody><tr><td>';
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${pageBackground}" style="width:100%;background-color:${pageBackground};"><tbody><tr><td align="center" bgcolor="${pageBackground}" style="background-color:${pageBackground};">` +
+    `<table role="presentation" align="center" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="${bodyBackground}" style="width:100%;max-width:600px;margin:0 auto;background-color:${bodyBackground};color:${textColor};"><tbody><tr><td bgcolor="${bodyBackground}" style="background-color:${bodyBackground};color:${textColor};">`;
   const wrapperEnd = '</td></tr></tbody></table></td></tr></tbody></table>';
   const responsiveHtml = makeImagesResponsive(
-    removeDefaultMailySectionBorders(html),
+    makeMailyButtonsOutlookSafe(removeDefaultMailySectionBorders(html)),
   );
 
   if (/<body\b[^>]*>[\s\S]*<\/body>/i.test(responsiveHtml)) {
     return responsiveHtml.replace(
       /(<body\b[^>]*>)([\s\S]*)(<\/body>)/i,
-      `$1${wrapperStart}$2${wrapperEnd}$3`,
+      `$1${wrapperStart}$2${MAILY_FOOTER_MARKER}${wrapperEnd}$3`,
     );
   }
 
-  return `${wrapperStart}${responsiveHtml}${wrapperEnd}`;
+  return `${wrapperStart}${responsiveHtml}${MAILY_FOOTER_MARKER}${wrapperEnd}`;
 };
 
 const renderContent = async (
@@ -166,6 +217,7 @@ const renderContent = async (
         reactMarkupFromJSON(parseResult.document as JSONContent),
       ),
       isMaily: isMailyDocument(parsedBody),
+      canvasTheme: resolveCanvasTheme(parseResult.document.attrs?.canvasTheme),
     };
   }
 
@@ -173,7 +225,7 @@ const renderContent = async (
     throw new Error(`Invalid outbound email document: ${parseResult.error}`);
   }
 
-  return { html: body, isMaily: false };
+  return { html: body, isMaily: false, canvasTheme: null };
 };
 
 export const compileOutboundEmailContent = async (
@@ -181,7 +233,9 @@ export const compileOutboundEmailContent = async (
 ): Promise<CompiledOutboundEmailContent> => {
   const rendered = await renderContent(body);
   const html = await sanitizeOutboundEmailHtml(
-    rendered.isMaily ? constrainMailyContent(rendered.html) : rendered.html,
+    rendered.isMaily
+      ? constrainMailyContent(rendered.html, rendered.canvasTheme)
+      : rendered.html,
   );
 
   return {

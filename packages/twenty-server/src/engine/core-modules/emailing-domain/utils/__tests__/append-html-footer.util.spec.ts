@@ -40,4 +40,16 @@ describe('appendHtmlFooter', () => {
 
     expect(html).toContain('<p>Unsubscribe</p></body></html>');
   });
+
+  it('should insert into a marked Maily content wrapper', () => {
+    const html = appendHtmlFooter(
+      '<table><tr><td>CampaignVIDALCO_MAILY_FOOTER_7E3F2A91</td></tr></table>',
+      FOOTER,
+    );
+
+    expect(html).toBe(
+      '<table><tr><td>Campaign<p>Unsubscribe</p></td></tr></table>',
+    );
+    expect(html).not.toContain('VIDALCO_MAILY_FOOTER');
+  });
 });

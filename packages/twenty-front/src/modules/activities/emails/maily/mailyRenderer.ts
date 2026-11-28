@@ -44,9 +44,10 @@ export const renderMailyCampaignBody = async ({
   const styles = (
     documentHtml.match(/<style\b[^>]*>[\s\S]*?<\/style>/gi) ?? []
   ).join('');
+  const themedStyles = `<style>html,body{background-color:${canvasTheme.pageBackground}!important;color:${canvasTheme.textColor}!important;}table,td{color:${canvasTheme.textColor};}</style>`;
   // React's empty text separators can trigger DOMPurify's mutation-XSS guard
   // after native personalization inserts escaped angle brackets beside them.
-  const html = (styles + bodyHtml)
+  const html = (styles + themedStyles + bodyHtml)
     .replace(/<!-- -->/g, '')
     .replace(
       /font-family:([^;{}]*Montserrat[^;{}]*Arial)(?![^;{}]*sans-serif)(;|})/g,

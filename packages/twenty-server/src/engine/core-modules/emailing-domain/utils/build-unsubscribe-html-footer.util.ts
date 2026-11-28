@@ -1,2 +1,2 @@
 export const buildUnsubscribeHtmlFooter = (webUrl: string): string =>
-  `<hr style="margin-top:24px;border:none;border-top:1px solid #eee" /><p style="font-size:12px;color:#888">Don't want these emails? <a href="${webUrl}">Unsubscribe</a>.</p>`;
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;"><tbody><tr><td style="padding-top:24px;"><div style="border-top:1px solid #d4d4d8;padding-top:16px;font-family:Arial,sans-serif;font-size:12px;line-height:18px;color:#71717a;">Don't want these emails? <a href="${webUrl}" style="color:#52525b;text-decoration:underline;">Unsubscribe</a>.</div></td></tr></tbody></table>`;
